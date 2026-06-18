@@ -1,0 +1,40 @@
+import { Router } from "express";
+import authRoutes from "../modules/auth/auth.routes.js";
+import userRoutes from "../modules/user/user.routes.js";
+import activityLogRoutes from "../modules/activity-log/activity-log.routes.js";
+import goatRoutes from "../modules/goat/goat.routes.js";
+import taskRoutes from "../modules/task/task.routes.js";
+import healthRoutes from "../modules/health/health.routes.js";
+import inventoryRoutes from "../modules/inventory/inventory.routes.js";
+import staffRoutes from "../modules/staff/staff.routes.js";
+import clientRoutes from "../modules/client/client.routes.js";
+import billingRoutes from "../modules/billing/billing.routes.js";
+import webhookRoutes from "../modules/billing/webhook.routes.js";
+import financeRoutes from "../modules/finance/finance.routes.js";
+import salesRoutes from "../modules/sales/sales.routes.js";
+import notificationRoutes from "../modules/notification/notification.routes.js";
+import documentRoutes from "../modules/document/document.routes.js";
+import reportsRoutes from "../modules/reports/reports.routes.js";
+import mediaRoutes from "../modules/media/media.routes.js";
+
+const routes = Router();
+
+routes.use("/auth", authRoutes);
+routes.use("/users", userRoutes);
+routes.use("/activity-logs", activityLogRoutes);
+routes.use("/goats", goatRoutes);
+routes.use("/tasks", taskRoutes);
+routes.use("/health", healthRoutes);
+routes.use("/inventory", inventoryRoutes);
+routes.use("/staff", staffRoutes);
+routes.use("/clients", clientRoutes);
+routes.use("/billing", billingRoutes);
+routes.use("/finance", financeRoutes);
+routes.use("/sales", salesRoutes);
+routes.use("/notifications", notificationRoutes);
+routes.use("/documents", documentRoutes);
+routes.use("/reports", reportsRoutes);
+routes.use("/webhooks", webhookRoutes);
+routes.use("/media", mediaRoutes);
+
+export default routes;
