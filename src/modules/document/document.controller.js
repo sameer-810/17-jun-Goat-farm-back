@@ -60,6 +60,20 @@ const documentController = {
     sendSuccess(res, { data: toDocumentDto(doc) });
   }),
 
+  move: asyncHandler(async (req, res) => {
+    const doc = await documentService.move(
+      req.validated.params.id,
+      req.validated.body,
+    );
+    activityLogService.record(req, {
+      action: "document.move",
+      entityType: "Document",
+      entityId: doc._id,
+      description: `Re-pointed ${doc.title}`,
+    });
+    sendSuccess(res, { data: toDocumentDto(doc) });
+  }),
+
   remove: asyncHandler(async (req, res) => {
     const result = await documentService.remove(req.validated.params.id);
     sendSuccess(res, { data: result });

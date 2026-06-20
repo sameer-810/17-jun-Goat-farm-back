@@ -11,6 +11,8 @@ import {
   goatIdParamSchema,
   qrTokenParamSchema,
   addWeightSchema,
+  updateWeightSchema,
+  weightIdParamSchema,
 } from "./goat.validation.js";
 
 const router = express.Router();
@@ -74,6 +76,21 @@ router.post(
   requirePermission(PERMISSIONS.MANAGE_GOATS, PERMISSIONS.COMPLETE_TASKS),
   validateRequest(addWeightSchema),
   goatController.addWeight,
+);
+
+// Weight entry correction/removal — managers only (MANAGE_GOATS).
+router.patch(
+  "/:id/weights/:weightId",
+  requirePermission(PERMISSIONS.MANAGE_GOATS),
+  validateRequest(updateWeightSchema),
+  goatController.updateWeight,
+);
+
+router.delete(
+  "/:id/weights/:weightId",
+  requirePermission(PERMISSIONS.MANAGE_GOATS),
+  validateRequest(weightIdParamSchema),
+  goatController.removeWeight,
 );
 
 router.delete(

@@ -86,6 +86,15 @@ class HealthRepository {
     );
   }
 
+  /** Count open (scheduled/overdue) health records for a goat. */
+  async countOpenForGoat(goatId) {
+    return await HealthRecordModel.countDocuments({
+      goatId,
+      isDeleted: false,
+      status: { $in: ["scheduled", "overdue"] },
+    });
+  }
+
   /** Scheduled items now past due — flip to overdue. Returns count. */
   async markOverdue() {
     const res = await HealthRecordModel.updateMany(

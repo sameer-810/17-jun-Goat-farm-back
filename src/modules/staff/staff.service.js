@@ -101,10 +101,11 @@ class StaffService {
       note: payload.note || "",
       recordedBy: actorId,
     });
-    // Paid salary flows into Finance as an expense (avoid double-posting if the
-    // same month is re-saved while already booked).
+    // Paid salary flows into Finance as an expense. Claim the posting slot
+    // atomically (financePosted false→true) so concurrent requests for the same
+    // month can't double-post; only the winner posts to finance.
     if (status === "paid" && !record.financePosted) {
-      await financeService.record({
+      const tx = await financeService.record({
         type: "expense",
         category: "salary",
         amount,
@@ -113,9 +114,33 @@ class StaffService {
         source: "salary",
         recordedBy: actorId,
       });
-      await staffRepository.markSalaryPosted(record._id);
+      const claimed = await staffRepository.claimSalaryPosted(
+        record._id,
+        tx._id,
+      );
+      if (claimed) return claimed;
+      // Lost the race: another request already posted. Reverse our duplicate
+      // finance entry so the ledger stays consistent.
+      await financeService.reverse(tx._id, {
+        actorId,
+        reason: `Salary ${month} duplicate post reversal`,
+      });
+      return await staffRepository.salaryRecord(id, month);
     }
     return record;
+  }
+
+  async voidSalary(id, month, actorId) {
+    await this.getById(id);
+    const record = await staffRepository.salaryRecord(id, month);
+    if (!record) throw new AppError("Salary record not found", 404);
+    if (record.financePosted && record.financeTxId) {
+      await financeService.reverse(record.financeTxId, {
+        actorId,
+        reason: `Salary void ${month}`,
+      });
+    }
+    return await staffRepository.resetSalaryPosting(record._id);
   }
 
   async salary(id) {

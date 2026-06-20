@@ -13,6 +13,7 @@ import {
   invoiceIdParamSchema,
   confirmPaymentSchema,
   offlinePaymentSchema,
+  updateInvoiceSchema,
 } from "./billing.validation.js";
 
 const router = express.Router();
@@ -88,6 +89,26 @@ router.post(
   ADMIN,
   validateRequest(offlinePaymentSchema),
   billingController.recordOffline,
+);
+
+// Admin invoice corrections (B1) + payment reversal (B2)
+router.patch(
+  "/invoices/:id",
+  ADMIN,
+  validateRequest(updateInvoiceSchema),
+  billingController.updateInvoice,
+);
+router.post(
+  "/invoices/:id/cancel",
+  ADMIN,
+  validateRequest(invoiceIdParamSchema),
+  billingController.cancelInvoice,
+);
+router.post(
+  "/invoices/:id/reverse-payment",
+  ADMIN,
+  validateRequest(invoiceIdParamSchema),
+  billingController.reversePayment,
 );
 
 export default router;

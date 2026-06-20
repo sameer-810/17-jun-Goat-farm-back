@@ -1,4 +1,5 @@
 import { BuyerModel, SaleModel } from "./sales.model.js";
+import { GoatModel } from "../goat/goat.model.js";
 import { runPagedQuery } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 class SalesRepository {
@@ -13,6 +14,41 @@ class SalesRepository {
   findBuyer(id) {
     return BuyerModel.findOne({ _id: id, isDeleted: false });
   }
+  findBuyerByPhone(phone) {
+    if (!phone) return null;
+    return BuyerModel.findOne({ phone, isDeleted: false });
+  }
+  updateBuyer(id, patch) {
+    return BuyerModel.findOneAndUpdate({ _id: id, isDeleted: false }, patch, {
+      new: true,
+    });
+  }
+  softDeleteBuyer(id) {
+    return BuyerModel.findOneAndUpdate(
+      { _id: id, isDeleted: false },
+      { isDeleted: true },
+      { new: true },
+    );
+  }
+
+  /**
+   * S3: atomically claim a goat for sale. Flips status to "sold" only if it is
+   * not already sold; returns true when this call won the race.
+   */
+  async claimGoatForSale(goatId) {
+    const res = await GoatModel.updateOne(
+      { _id: goatId, isDeleted: false, status: { $ne: "sold" } },
+      { $set: { status: "sold" } },
+    );
+    return (res.modifiedCount || 0) === 1;
+  }
+  /** Reset a goat back to active (used by sale void). */
+  reactivateGoat(goatId) {
+    return GoatModel.updateOne(
+      { _id: goatId, isDeleted: false },
+      { $set: { status: "active" } },
+    );
+  }
 
   createSale(data) {
     return SaleModel.create(data);
@@ -26,6 +62,21 @@ class SalesRepository {
     return SaleModel.findOne({ goatId, isDeleted: false })
       .sort({ createdAt: -1 })
       .lean();
+  }
+  /** Atomically mark a sale voided once; null if already voided/missing. */
+  voidSale(id, actorId) {
+    return SaleModel.findOneAndUpdate(
+      { _id: id, isDeleted: false, voided: false },
+      {
+        $set: {
+          voided: true,
+          isDeleted: true,
+          voidedAt: new Date(),
+          voidedBy: actorId || null,
+        },
+      },
+      { new: true },
+    );
   }
   list({ page, limit, from, to }) {
     const query = { isDeleted: false };
@@ -45,14 +96,20 @@ class SalesRepository {
     });
   }
   async stats() {
+    // S4: client hand-overs (wasClientOwned) are not farm income — exclude them
+    // from revenue/profit, but still count them.
     const agg = await SaleModel.aggregate([
       { $match: { isDeleted: false } },
       {
         $group: {
           _id: null,
           count: { $sum: 1 },
-          revenue: { $sum: "$salePrice" },
-          profit: { $sum: "$profit" },
+          revenue: {
+            $sum: { $cond: ["$wasClientOwned", 0, "$salePrice"] },
+          },
+          profit: {
+            $sum: { $cond: ["$wasClientOwned", 0, "$profit"] },
+          },
         },
       },
     ]);

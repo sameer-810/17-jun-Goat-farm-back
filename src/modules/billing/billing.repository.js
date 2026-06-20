@@ -24,6 +24,10 @@ class BillingRepository {
       new: true,
     });
   }
+  /** True if any active subscription still references this package. */
+  hasActiveSubscriptionForPackage(packageId) {
+    return SubscriptionModel.exists({ packageId, status: "active" });
+  }
 
   // ---- Subscriptions ----
   createSubscription(data) {
@@ -49,6 +53,14 @@ class BillingRepository {
       { new: true },
     );
   }
+  /** Restore the most-recently-stopped subscription for a goat (sale void). */
+  reactivateSubscription(goatId) {
+    return SubscriptionModel.findOneAndUpdate(
+      { goatId, status: "stopped" },
+      { status: "active", stoppedAt: null },
+      { new: true, sort: { stoppedAt: -1 } },
+    );
+  }
 
   // ---- Invoices ----
   createInvoice(data) {
@@ -67,6 +79,43 @@ class BillingRepository {
     return InvoiceModel.findOneAndUpdate({ _id: id, isDeleted: false }, patch, {
       new: true,
     }).populate("clientUserId", "firstName lastName email phone");
+  }
+  /**
+   * Atomically flip an invoice to paid only if it is not already paid.
+   * Returns the updated doc (paid) or null when it was already paid / missing.
+   */
+  markPaidIfNotPaid(id, patch) {
+    return InvoiceModel.findOneAndUpdate(
+      { _id: id, isDeleted: false, status: { $ne: "paid" } },
+      { $set: { status: "paid", paidAt: new Date(), ...patch } },
+      { new: true },
+    ).populate("clientUserId", "firstName lastName email phone");
+  }
+  /** Reset a paid invoice back to due/overdue (used by payment reversal). */
+  reopenInvoice(id) {
+    const now = new Date();
+    return InvoiceModel.findOneAndUpdate(
+      { _id: id, isDeleted: false },
+      [
+        {
+          $set: {
+            status: {
+              $cond: [{ $lt: ["$dueDate", now] }, "overdue", "due"],
+            },
+            paidAt: null,
+            razorpayPaymentId: "",
+          },
+        },
+      ],
+      { new: true },
+    ).populate("clientUserId", "firstName lastName email phone");
+  }
+  cancelInvoice(id) {
+    return InvoiceModel.findOneAndUpdate(
+      { _id: id, isDeleted: false, status: { $ne: "paid" } },
+      { $set: { status: "cancelled" } },
+      { new: true },
+    ).populate("clientUserId", "firstName lastName email phone");
   }
   listInvoices({ page, limit, status, clientUserId, period }) {
     const query = { isDeleted: false };
@@ -104,6 +153,25 @@ class BillingRepository {
   // ---- Payments ----
   createPayment(data) {
     return PaymentModel.create(data);
+  }
+  paymentByRazorpayId(razorpayPaymentId) {
+    if (!razorpayPaymentId) return null;
+    return PaymentModel.findOne({ razorpayPaymentId });
+  }
+  /** Latest successful, non-reversed payment for an invoice. */
+  successfulPaymentForInvoice(invoiceId) {
+    return PaymentModel.findOne({
+      invoiceId,
+      status: "success",
+      reversed: false,
+    }).sort({ paidAt: -1 });
+  }
+  markPaymentReversed(id) {
+    return PaymentModel.findByIdAndUpdate(
+      id,
+      { $set: { reversed: true, status: "failed" } },
+      { new: true },
+    );
   }
   paymentsForClient(clientUserId) {
     return PaymentModel.find({ clientUserId })

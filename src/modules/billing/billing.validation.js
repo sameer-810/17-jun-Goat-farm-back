@@ -87,3 +87,28 @@ export const offlinePaymentSchema = z.object({
   }),
   query: empty,
 });
+
+const lineItemSchema = z.object({
+  goatId: objectIdSchema.optional().nullable(),
+  goatName: z.string().optional(),
+  packageName: z.string().optional(),
+  amount: z.number().nonnegative(),
+});
+
+export const updateInvoiceSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z
+    .object({
+      lineItems: z.array(lineItemSchema).min(1).optional(),
+      total: z.number().nonnegative().optional(),
+      dueDate: z
+        .string()
+        .datetime()
+        .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
+        .optional(),
+    })
+    .refine((b) => Object.keys(b).length > 0, {
+      message: "Provide at least one field to update",
+    }),
+  query: empty,
+});

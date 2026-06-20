@@ -57,6 +57,12 @@ export const itemIdParamSchema = z.object({
   body: empty,
 });
 
+export const reverseMovementSchema = z.object({
+  params: z.object({ movementId: objectIdSchema }),
+  query: empty,
+  body: empty,
+});
+
 export const movementSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({

@@ -7,6 +7,8 @@ import { healthController } from "./health.controller.js";
 import {
   createRecordSchema,
   completeScheduledSchema,
+  cancelRecordSchema,
+  reopenRecordSchema,
   updateRecordSchema,
   listRecordsSchema,
   scheduleQuerySchema,
@@ -64,6 +66,18 @@ router.post(
   WRITE,
   validateRequest(completeScheduledSchema),
   healthController.complete,
+);
+router.post(
+  "/records/:id/cancel",
+  WRITE,
+  validateRequest(cancelRecordSchema),
+  healthController.cancel,
+);
+router.post(
+  "/records/:id/reopen",
+  WRITE,
+  validateRequest(reopenRecordSchema),
+  healthController.reopen,
 );
 router.patch(
   "/records/:id",

@@ -75,6 +75,16 @@ class UserService {
     ) {
       throw new AppError("Only an owner can create owners or managers", 403);
     }
+    // Privilege-escalation guard: only an owner may attach custom permission
+    // overrides. A non-owner creating a user gets exactly the role defaults,
+    // so a manager can't mint a worker/client account with elevated rights.
+    if (
+      actor.role !== ROLES.OWNER &&
+      ((data.permissions && data.permissions.length) ||
+        (data.deniedPermissions && data.deniedPermissions.length))
+    ) {
+      throw new AppError("Only an owner can assign custom permissions", 403);
+    }
     const user = await this.createUser({ ...data, emailVerified: true });
     if (data.emailVerified) {
       await userRepository.updateById(user._id, { emailVerified: true });
@@ -88,6 +98,10 @@ class UserService {
     if (!user) throw new AppError("User not found", 404);
     if (user.role === ROLES.OWNER) {
       throw new AppError("Owner account cannot be disabled", 403);
+    }
+    // Only an owner may disable a manager (stops one manager locking out peers).
+    if (user.role === ROLES.MANAGER && actorRole !== ROLES.OWNER) {
+      throw new AppError("Only an owner can disable a manager", 403);
     }
     return await userRepository.updateById(id, { isActive });
   }

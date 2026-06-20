@@ -44,6 +44,7 @@ export function toMovementDto(m) {
         ? { id: String(goat._id), goatId: goat.goatId, name: goat.name }
         : null,
     performedBy: userMini(m.performedBy),
+    reversalOf: m.reversalOf ? String(m.reversalOf) : null,
     createdAt: m.createdAt,
   };
 }

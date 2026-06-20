@@ -89,6 +89,18 @@ class ClientService {
       if (typeof patch[f] !== "undefined") update[f] = patch[f];
     }
     if (patch.agreementUrl) update.agreementSignedAt = new Date();
+
+    // Keep the login account in sync with the profile status: deactivating a
+    // client must also disable their User login (and re-enabling restores it).
+    if (
+      typeof patch.status !== "undefined" &&
+      patch.status !== profile.status
+    ) {
+      await userRepository.updateById(userId, {
+        isActive: patch.status === "active",
+      });
+    }
+
     return await clientRepository.updateByUserId(userId, update);
   }
 

@@ -91,4 +91,12 @@ router.post(
   taskController.reject,
 );
 
+// Reopen an approved task back to submitted — APPROVE_TASKS (owner, manager).
+router.post(
+  "/:id/reopen",
+  requirePermission(PERMISSIONS.APPROVE_TASKS),
+  validateRequest(taskIdParamSchema),
+  taskController.reopen,
+);
+
 export default router;

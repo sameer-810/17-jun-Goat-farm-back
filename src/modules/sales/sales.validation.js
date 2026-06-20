@@ -60,3 +60,24 @@ export const saleIdParamSchema = z.object({
   query: empty,
   body: empty,
 });
+
+export const buyerIdParamSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  query: empty,
+  body: empty,
+});
+
+export const updateBuyerSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z
+    .object({
+      name: z.string().trim().min(2).optional(),
+      phone: z.string().trim().optional(),
+      address: z.string().optional(),
+      notes: z.string().optional(),
+    })
+    .refine((b) => Object.keys(b).length > 0, {
+      message: "Provide at least one field to update",
+    }),
+  query: empty,
+});

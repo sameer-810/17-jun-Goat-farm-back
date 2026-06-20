@@ -71,6 +71,22 @@ const inventoryController = {
     });
   }),
 
+  reverseMovement: asyncHandler(async (req, res) => {
+    const { item, movement } = await inventoryService.reverseMovement(
+      req.validated.params.movementId,
+      req.user.id,
+    );
+    activityLogService.record(req, {
+      action: "inventory.reverse_movement",
+      entityType: "InventoryItem",
+      entityId: item._id,
+      description: `Reversed movement on ${item.name}`,
+    });
+    sendSuccess(res, {
+      data: { item: toItemDto(item), movement: toMovementDto(movement) },
+    });
+  }),
+
   movements: asyncHandler(async (req, res) => {
     const items = await inventoryService.movements(req.validated.params.id, 50);
     sendSuccess(res, { data: toMovementListDto(items) });

@@ -83,6 +83,16 @@ const taskController = {
     sendSuccess(res, { data: toTaskDto(task) });
   }),
 
+  reopen: asyncHandler(async (req, res) => {
+    const task = await taskService.reopen(req.validated.params.id);
+    activityLogService.record(req, {
+      action: "task.reopen",
+      entityType: "Task",
+      entityId: task._id,
+    });
+    sendSuccess(res, { data: toTaskDto(task) });
+  }),
+
   update: asyncHandler(async (req, res) => {
     const task = await taskService.update(
       req.validated.params.id,

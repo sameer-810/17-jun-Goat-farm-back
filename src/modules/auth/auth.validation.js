@@ -20,9 +20,10 @@ export const registerSchema = z.object({
       .regex(/^\+?[1-9]\d{7,14}$/, "Invalid phone number")
       .optional(),
     password: passwordSchema,
-    // Self-registration only allows client/owner bootstrap; staff are created
-    // by an Owner/Manager. Default to client.
-    role: z.enum([ROLES.CLIENT, ROLES.OWNER]).optional(),
+    // Public self-registration is CLIENT-only. Owners/Managers/Workers/Vets are
+    // created by an Owner/Manager via the admin user endpoint. (Even if a role
+    // is sent, register() forces client — defense in depth.)
+    role: z.literal(ROLES.CLIENT).optional(),
     language: z.enum(["en", "hi"]).optional(),
   }),
   query: empty,

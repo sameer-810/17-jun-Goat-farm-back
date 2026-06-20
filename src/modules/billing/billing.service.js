@@ -4,13 +4,18 @@ import { notificationService } from "../notification/notification.service.js";
 import { getNextSequence } from "../common/counter.model.js";
 import { AppError } from "../../utils/AppError.js";
 import { ROLES } from "../../config/roles.js";
+import { env } from "../../config/env.js";
 
-/** Posts an Ad Pali invoice payment to the finance ledger as income. */
-async function postAdpaliIncome(invoice, method, recordedBy) {
-  await financeService.record({
+/**
+ * Posts an Ad Pali invoice payment to the finance ledger as income.
+ * Returns the created Transaction so the caller can store its _id on the
+ * Payment (enables later reversal).
+ */
+async function postAdpaliIncome(invoice, method, recordedBy, amount) {
+  return await financeService.record({
     type: "income",
     category: "adpali_fee",
-    amount: invoice.total,
+    amount: amount ?? invoice.total,
     description: `Ad Pali ${invoice.invoiceNo} (${invoice.period})`,
     relatedClient: invoice.clientUserId?._id || invoice.clientUserId,
     relatedInvoice: invoice._id,
@@ -48,6 +53,16 @@ class BillingService {
     const update = {};
     for (const f of ["name", "monthlyAmount", "description", "isActive"]) {
       if (typeof patch[f] !== "undefined") update[f] = patch[f];
+    }
+    // B7: block deactivating a package that active subscriptions still use.
+    if (update.isActive === false && pkg.isActive) {
+      const inUse = await billingRepository.hasActiveSubscriptionForPackage(id);
+      if (inUse) {
+        throw new AppError(
+          "Package is in use by active subscriptions and cannot be deactivated",
+          409,
+        );
+      }
     }
     return await billingRepository.updatePackage(id, update);
   }
@@ -152,29 +167,75 @@ class BillingService {
     const { invoice } = await this.getInvoice(id, actor);
     if (invoice.status === "paid") return invoice;
 
+    // B4: fail closed. A client-callable confirm must only post income on a
+    // verified gateway result.
+    if (!isRazorpayConfigured()) {
+      if (env.NODE_ENV === "production") {
+        throw new AppError(
+          "Online payment is not available. Please contact the farm to pay.",
+          403,
+        );
+      }
+      // Non-production with no gateway: still require a webhook-driven flip.
+      throw new AppError(
+        "Razorpay is not configured — confirm via webhook is unavailable in this environment.",
+        400,
+      );
+    }
+    // B4: when configured, require non-empty signature fields.
+    const orderId = payload.razorpayOrderId || invoice.razorpayOrderId;
+    if (!orderId || !payload.razorpayPaymentId || !payload.razorpaySignature) {
+      throw new AppError("Missing payment verification details", 400);
+    }
     const ok = verifyPaymentSignature({
-      orderId: payload.razorpayOrderId || invoice.razorpayOrderId,
+      orderId,
       paymentId: payload.razorpayPaymentId,
       signature: payload.razorpaySignature,
     });
     if (!ok) throw new AppError("Payment verification failed", 400);
 
-    const updated = await billingRepository.updateInvoice(id, {
-      status: "paid",
-      paidAt: new Date(),
-      razorpayPaymentId: payload.razorpayPaymentId || "",
-    });
-    await billingRepository.createPayment({
-      invoiceId: id,
-      clientUserId: invoice.clientUserId._id || invoice.clientUserId,
-      amount: invoice.total,
-      method: "razorpay",
-      status: "success",
-      razorpayOrderId: payload.razorpayOrderId || invoice.razorpayOrderId,
-      razorpayPaymentId: payload.razorpayPaymentId || "",
+    return await this.applyPaidGatewayResult(invoice, {
+      razorpayOrderId: orderId,
+      razorpayPaymentId: payload.razorpayPaymentId,
       recordedBy: actor.id,
     });
-    await postAdpaliIncome(invoice, "razorpay", actor.id);
+  }
+
+  /**
+   * B5: atomically flip an invoice to paid (only once), create a deduped
+   * Payment, and post finance income — shared by verified confirm + webhook.
+   */
+  async applyPaidGatewayResult(
+    invoice,
+    { razorpayOrderId, razorpayPaymentId, recordedBy },
+  ) {
+    // Dedupe by gateway payment id before doing anything.
+    if (razorpayPaymentId) {
+      const existing =
+        await billingRepository.paymentByRazorpayId(razorpayPaymentId);
+      if (existing) {
+        return await billingRepository.findInvoiceById(invoice._id);
+      }
+    }
+
+    const updated = await billingRepository.markPaidIfNotPaid(invoice._id, {
+      razorpayPaymentId: razorpayPaymentId || "",
+    });
+    // Lost the race (already paid by the other channel) → don't double-post.
+    if (!updated) return await billingRepository.findInvoiceById(invoice._id);
+
+    const tx = await postAdpaliIncome(updated, "razorpay", recordedBy || null);
+    await billingRepository.createPayment({
+      invoiceId: updated._id,
+      clientUserId: updated.clientUserId._id || updated.clientUserId,
+      amount: updated.total,
+      method: "razorpay",
+      status: "success",
+      razorpayOrderId: razorpayOrderId || updated.razorpayOrderId || "",
+      razorpayPaymentId: razorpayPaymentId || "",
+      financeTxId: tx?._id || null,
+      recordedBy: recordedBy || null,
+    });
     return updated;
   }
 
@@ -183,19 +244,32 @@ class BillingService {
     const inv = await billingRepository.findInvoiceById(id);
     if (!inv) throw new AppError("Invoice not found", 404);
     if (inv.status === "paid") throw new AppError("Invoice already paid", 400);
-    const updated = await billingRepository.updateInvoice(id, {
-      status: "paid",
-      paidAt: new Date(),
-    });
+    // B3: reconcile — no partial offline payments.
+    const amount = payload.amount ?? inv.total;
+    if (amount !== inv.total) {
+      throw new AppError(
+        `Offline payment must equal the invoice total (₹${inv.total}). Partial payments are not supported.`,
+        400,
+      );
+    }
+    // B5: atomic flip so a concurrent confirm/webhook can't double-post.
+    const updated = await billingRepository.markPaidIfNotPaid(id, {});
+    if (!updated) throw new AppError("Invoice already paid", 400);
+
+    const tx = await postAdpaliIncome(
+      updated,
+      payload.method || "cash",
+      actor.id,
+    );
     await billingRepository.createPayment({
       invoiceId: id,
-      clientUserId: inv.clientUserId._id || inv.clientUserId,
-      amount: payload.amount ?? inv.total,
+      clientUserId: updated.clientUserId._id || updated.clientUserId,
+      amount: updated.total,
       method: payload.method || "cash",
       status: "success",
+      financeTxId: tx?._id || null,
       recordedBy: actor.id,
     });
-    await postAdpaliIncome(inv, payload.method || "cash", actor.id);
     return updated;
   }
 
@@ -209,23 +283,75 @@ class BillingService {
     const invoice = await InvoiceModel.findOne({
       razorpayOrderId: orderId,
       isDeleted: false,
-    });
+    }).populate("clientUserId", "firstName lastName email phone");
     if (!invoice || invoice.status === "paid") return { handled: false };
-    invoice.status = "paid";
-    invoice.paidAt = new Date();
-    invoice.razorpayPaymentId = entity.id;
-    await invoice.save();
-    await billingRepository.createPayment({
-      invoiceId: invoice._id,
-      clientUserId: invoice.clientUserId,
-      amount: invoice.total,
-      method: "razorpay",
-      status: "success",
+    const updated = await this.applyPaidGatewayResult(invoice, {
       razorpayOrderId: orderId,
       razorpayPaymentId: entity.id,
+      recordedBy: null,
     });
-    await postAdpaliIncome(invoice, "razorpay", null);
-    return { handled: true };
+    return { handled: updated?.status === "paid" };
+  }
+
+  // ---- Admin invoice corrections (B1) ----
+  /** Cancel an unpaid invoice. */
+  async cancelInvoice(id) {
+    const inv = await billingRepository.findInvoiceById(id);
+    if (!inv) throw new AppError("Invoice not found", 404);
+    if (inv.status === "paid") {
+      throw new AppError(
+        "A paid invoice cannot be cancelled. Reverse the payment first.",
+        400,
+      );
+    }
+    if (inv.status === "cancelled") return inv;
+    const updated = await billingRepository.cancelInvoice(id);
+    if (!updated) throw new AppError("Invoice could not be cancelled", 400);
+    return updated;
+  }
+
+  /** Fix line items / total on a not-yet-paid invoice. */
+  async updateInvoice(id, patch) {
+    const inv = await billingRepository.findInvoiceById(id);
+    if (!inv) throw new AppError("Invoice not found", 404);
+    if (inv.status === "paid") {
+      throw new AppError("A paid invoice cannot be edited", 400);
+    }
+    const update = {};
+    if (typeof patch.lineItems !== "undefined") {
+      update.lineItems = patch.lineItems;
+      const computed = patch.lineItems.reduce((sum, li) => sum + li.amount, 0);
+      update.subtotal = computed;
+      update.total = computed;
+    }
+    if (typeof patch.total !== "undefined") {
+      update.total = patch.total;
+      if (typeof update.subtotal === "undefined") update.subtotal = patch.total;
+    }
+    if (typeof patch.dueDate !== "undefined") update.dueDate = patch.dueDate;
+    return await billingRepository.updateInvoice(id, update);
+  }
+
+  // ---- Payment reversal (B2) ----
+  async reversePayment(invoiceId, actor) {
+    const inv = await billingRepository.findInvoiceById(invoiceId);
+    if (!inv) throw new AppError("Invoice not found", 404);
+    if (inv.status !== "paid") {
+      throw new AppError("Invoice is not paid — nothing to reverse", 400);
+    }
+    const payment =
+      await billingRepository.successfulPaymentForInvoice(invoiceId);
+    if (!payment) {
+      throw new AppError("No successful payment found for this invoice", 404);
+    }
+    if (payment.financeTxId) {
+      await financeService.reverse(payment.financeTxId, {
+        actorId: actor.id,
+        reason: `Reversal of ${inv.invoiceNo} payment`,
+      });
+    }
+    await billingRepository.markPaymentReversed(payment._id);
+    return await billingRepository.reopenInvoice(invoiceId);
   }
 
   async myPayments(clientUserId) {

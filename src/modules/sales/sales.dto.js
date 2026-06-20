@@ -33,6 +33,7 @@ export function toSaleDto(s) {
     recordedCosts: s.recordedCosts,
     profit: s.profit,
     notes: s.notes,
+    voided: s.voided || false,
     createdAt: s.createdAt,
   };
 }

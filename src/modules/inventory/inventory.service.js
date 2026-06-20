@@ -64,6 +64,12 @@ class InventoryService {
   async removeItem(id) {
     const item = await inventoryRepository.findItemById(id);
     if (!item) throw new AppError("Item not found", 404);
+    if (item.currentStock > 0) {
+      throw new AppError(
+        "Cannot delete an item with stock on hand; clear stock first",
+        400,
+      );
+    }
     await inventoryRepository.softDeleteItem(id);
     return { message: "Item removed" };
   }
@@ -83,11 +89,10 @@ class InventoryService {
       appliedQty = quantity;
       updated = await inventoryRepository.applyDelta(id, quantity);
     } else if (type === "out") {
-      if (quantity > item.currentStock) {
-        throw new AppError("Not enough stock", 400);
-      }
+      // Atomic + non-negative: decrement only if enough stock remains.
       appliedQty = -quantity;
-      updated = await inventoryRepository.applyDelta(id, -quantity);
+      updated = await inventoryRepository.decrementStock(id, quantity);
+      if (!updated) throw new AppError("Not enough stock", 400);
     } else {
       // adjust — set absolute count
       appliedQty = quantity - item.currentStock;
@@ -118,6 +123,49 @@ class InventoryService {
         data: { itemId: String(updated._id) },
       });
     }
+
+    return { item: updated, movement };
+  }
+
+  /**
+   * Posts a compensating movement that undoes an earlier one. The reversal
+   * applies the opposite signed delta and is linked via `reversalOf`.
+   */
+  async reverseMovement(movementId, actorId) {
+    const original = await inventoryRepository.findMovementById(movementId);
+    if (!original) throw new AppError("Movement not found", 404);
+    if (original.reversalOf) {
+      throw new AppError("A reversal cannot itself be reversed", 400);
+    }
+    if (await inventoryRepository.hasReversal(movementId)) {
+      throw new AppError("Movement already reversed", 400);
+    }
+
+    const item = await inventoryRepository.findItemById(original.itemId);
+    if (!item) throw new AppError("Item not found", 404);
+
+    const delta = -original.quantity; // opposite of what was applied
+    let updated;
+    if (delta < 0) {
+      // Reversal removes stock — guard against going negative.
+      updated = await inventoryRepository.decrementStock(item._id, -delta);
+      if (!updated) {
+        throw new AppError("Not enough stock to reverse this movement", 400);
+      }
+    } else {
+      updated = await inventoryRepository.applyDelta(item._id, delta);
+    }
+
+    const movement = await inventoryRepository.createMovement({
+      itemId: item._id,
+      type: original.type,
+      quantity: delta,
+      balanceAfter: updated.currentStock,
+      reason: `Reversal of movement ${String(original._id)}`,
+      relatedGoat: original.relatedGoat || null,
+      performedBy: actorId,
+      reversalOf: original._id,
+    });
 
     return { item: updated, movement };
   }

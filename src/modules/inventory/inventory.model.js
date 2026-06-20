@@ -55,6 +55,13 @@ const StockMovementSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    // Set when this movement compensates (reverses) an earlier one.
+    reversalOf: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "StockMovement",
+      default: null,
+      index: true,
+    },
   },
   { timestamps: true },
 );

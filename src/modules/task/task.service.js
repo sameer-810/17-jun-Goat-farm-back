@@ -5,11 +5,17 @@ import { AppError } from "../../utils/AppError.js";
 import { ROLES } from "../../config/roles.js";
 
 class TaskService {
-  async assign(payload, assignedBy) {
-    const worker = await userRepository.findById(payload.assignedTo);
+  /** Assignee must be staff who can do field work — never a client. */
+  async assertValidAssignee(assignedTo) {
+    const worker = await userRepository.findById(assignedTo);
     if (!worker || !["worker", "manager", "vet"].includes(worker.role)) {
       throw new AppError("Assignee must be a worker, vet or manager", 400);
     }
+    return worker;
+  }
+
+  async assign(payload, assignedBy) {
+    await this.assertValidAssignee(payload.assignedTo);
     return await taskRepository.create({
       title: payload.title,
       type: payload.type || "other",
@@ -56,12 +62,14 @@ class TaskService {
     const task = await taskRepository.findById(id);
     if (!task) throw new AppError("Task not found", 404);
     this.assertOwnTask(task, actor);
-    if (!["pending", "in_progress"].includes(task.status)) {
+    // A rejected task can be reworked: rejected → in_progress.
+    if (!["pending", "in_progress", "rejected"].includes(task.status)) {
       throw new AppError(`Cannot start a ${task.status} task`, 400);
     }
     return await taskRepository.updateById(id, {
       status: "in_progress",
       startedAt: task.startedAt || new Date(),
+      rejectionReason: "",
     });
   }
 
@@ -91,6 +99,10 @@ class TaskService {
     if (task.status !== "submitted") {
       throw new AppError("Only submitted tasks can be approved", 400);
     }
+    // Separation of duties — an approver cannot approve their own task.
+    if (String(task.assignedTo?._id || task.assignedTo) === String(actor.id)) {
+      throw new AppError("You cannot approve a task assigned to you", 403);
+    }
     // Only publish to portal when the task targets a client-owned goat.
     const isClientGoat = task.goatId?.ownership?.type === "client";
     const willPublish = Boolean(publishToClient) && isClientGoat;
@@ -119,6 +131,10 @@ class TaskService {
     if (task.status !== "submitted") {
       throw new AppError("Only submitted tasks can be rejected", 400);
     }
+    // Separation of duties — an approver cannot reject their own task.
+    if (String(task.assignedTo?._id || task.assignedTo) === String(actor.id)) {
+      throw new AppError("You cannot reject a task assigned to you", 403);
+    }
     return await taskRepository.updateById(id, {
       status: "rejected",
       approvedBy: actor.id,
@@ -127,9 +143,37 @@ class TaskService {
     });
   }
 
+  /** Revert an approved task back to submitted for re-review. */
+  async reopen(id) {
+    const task = await taskRepository.findById(id);
+    if (!task) throw new AppError("Task not found", 404);
+    if (task.status !== "approved") {
+      throw new AppError("Only approved tasks can be reopened", 400);
+    }
+    return await taskRepository.updateById(id, {
+      status: "submitted",
+      approvedBy: null,
+      approvedAt: null,
+      publishedToClient: false,
+    });
+  }
+
   async update(id, patch) {
     const task = await taskRepository.findById(id);
     if (!task) throw new AppError("Task not found", 404);
+
+    // Reassignment guard — re-run assignee role validation and block
+    // changing the assignee of an already-approved task.
+    if (typeof patch.assignedTo !== "undefined") {
+      const currentAssignee = String(task.assignedTo?._id || task.assignedTo);
+      if (String(patch.assignedTo) !== currentAssignee) {
+        if (task.status === "approved") {
+          throw new AppError("Cannot reassign an approved task", 400);
+        }
+        await this.assertValidAssignee(patch.assignedTo);
+      }
+    }
+
     const update = {};
     for (const f of [
       "title",

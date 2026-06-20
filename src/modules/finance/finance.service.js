@@ -55,6 +55,14 @@ class FinanceService {
   async update(id, patch) {
     const tx = await financeRepository.findById(id);
     if (!tx) throw new AppError("Transaction not found", 404);
+    // System-generated rows (salary/sale/adpali/reversal) must not be silently
+    // edited — they'd desync the salary/invoice/sale records. Reverse instead.
+    if (tx.source !== "manual") {
+      throw new AppError(
+        "System-generated transactions can't be edited. Reverse the source action instead.",
+        400,
+      );
+    }
     const update = {};
     for (const f of [
       "category",
@@ -65,14 +73,51 @@ class FinanceService {
     ]) {
       if (typeof patch[f] !== "undefined") update[f] = patch[f];
     }
+    // Re-validate category against the (immutable) type so an expense can't be
+    // moved to an income-only category and vice-versa.
+    this.validateCategory(tx.type, update.category ?? tx.category);
     return await financeRepository.update(id, update);
   }
 
   async remove(id) {
     const tx = await financeRepository.findById(id);
     if (!tx) throw new AppError("Transaction not found", 404);
+    if (tx.source !== "manual") {
+      throw new AppError(
+        "System-generated transactions can't be deleted. Reverse the source action instead.",
+        400,
+      );
+    }
     await financeRepository.softDelete(id);
     return { message: "Transaction removed" };
+  }
+
+  /**
+   * Posts a compensating entry that cancels an existing transaction (same type
+   * & category, negative amount) so P&L nets to zero without destroying the
+   * audit trail. Used by salary void, payment reversal, and sale void.
+   * Returns the reversal transaction (capture its _id if you need to track it).
+   */
+  async reverse(originalId, { actorId = null, reason = "" } = {}) {
+    const orig = await financeRepository.findById(originalId);
+    if (!orig) throw new AppError("Original transaction not found", 404);
+    if (orig.source === "reversal") {
+      throw new AppError("A reversal cannot itself be reversed", 400);
+    }
+    return await this.record({
+      type: orig.type,
+      category: orig.category,
+      amount: -Math.abs(orig.amount),
+      date: new Date(),
+      description: reason || `Reversal of ${orig.category} (${orig._id})`,
+      relatedGoat: orig.relatedGoat?._id || orig.relatedGoat,
+      relatedStaff: orig.relatedStaff,
+      relatedClient: orig.relatedClient,
+      relatedSale: orig.relatedSale,
+      relatedInvoice: orig.relatedInvoice,
+      source: "reversal",
+      recordedBy: actorId,
+    });
   }
 
   async pnl(params) {

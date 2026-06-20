@@ -10,6 +10,7 @@ import {
   listItemsSchema,
   itemIdParamSchema,
   movementSchema,
+  reverseMovementSchema,
 } from "./inventory.validation.js";
 
 const router = express.Router();
@@ -55,6 +56,11 @@ router.post(
   "/items/:id/movements",
   validateRequest(movementSchema),
   inventoryController.recordMovement,
+);
+router.post(
+  "/movements/:movementId/reverse",
+  validateRequest(reverseMovementSchema),
+  inventoryController.reverseMovement,
 );
 
 export default router;

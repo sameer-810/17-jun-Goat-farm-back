@@ -120,6 +120,13 @@ const PaymentSchema = new mongoose.Schema(
     },
     razorpayOrderId: { type: String, default: "" },
     razorpayPaymentId: { type: String, default: "" },
+    // Finance ledger transaction posted for this payment — used to reverse it.
+    financeTxId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Transaction",
+      default: null,
+    },
+    reversed: { type: Boolean, default: false, index: true },
     paidAt: { type: Date, default: Date.now },
     recordedBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -128,6 +135,16 @@ const PaymentSchema = new mongoose.Schema(
     },
   },
   { timestamps: true },
+);
+// Dedupe successful Razorpay payments by gateway payment id.
+PaymentSchema.index(
+  { razorpayPaymentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      razorpayPaymentId: { $type: "string", $gt: "" },
+    },
+  },
 );
 
 const PackageModel = mongoose.model("Package", PackageSchema);

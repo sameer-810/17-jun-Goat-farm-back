@@ -20,6 +20,19 @@ const salesController = {
     sendSuccess(res, { data: toBuyerListDto(items) });
   }),
 
+  updateBuyer: asyncHandler(async (req, res) => {
+    const buyer = await salesService.updateBuyer(
+      req.validated.params.id,
+      req.validated.body,
+    );
+    sendSuccess(res, { data: toBuyerDto(buyer) });
+  }),
+
+  deleteBuyer: asyncHandler(async (req, res) => {
+    const result = await salesService.deleteBuyer(req.validated.params.id);
+    sendSuccess(res, { data: result });
+  }),
+
   sell: asyncHandler(async (req, res) => {
     const sale = await salesService.sellGoat(req.validated.body, req.user.id);
     activityLogService.record(req, {
@@ -45,6 +58,20 @@ const salesController = {
 
   getById: asyncHandler(async (req, res) => {
     const sale = await salesService.getSale(req.validated.params.id);
+    sendSuccess(res, { data: toSaleDto(sale) });
+  }),
+
+  voidSale: asyncHandler(async (req, res) => {
+    const sale = await salesService.voidSale(
+      req.validated.params.id,
+      req.user.id,
+    );
+    activityLogService.record(req, {
+      action: "sales.void",
+      entityType: "Sale",
+      entityId: sale._id,
+      description: `Voided sale ${sale.invoiceNo}`,
+    });
     sendSuccess(res, { data: toSaleDto(sale) });
   }),
 

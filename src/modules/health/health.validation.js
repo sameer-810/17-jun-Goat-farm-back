@@ -52,6 +52,22 @@ export const completeScheduledSchema = z.object({
   query: empty,
 });
 
+export const cancelRecordSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({
+    vetNotes: z.string().optional(),
+  }),
+  query: empty,
+});
+
+export const reopenRecordSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({
+    dueDate: dateLike.optional(),
+  }),
+  query: empty,
+});
+
 export const updateRecordSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({

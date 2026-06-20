@@ -12,6 +12,7 @@ import {
   markAttendanceSchema,
   attendanceQuerySchema,
   recordSalarySchema,
+  voidSalarySchema,
 } from "./staff.validation.js";
 
 const router = express.Router();
@@ -58,6 +59,11 @@ router.post(
   "/:id/salary",
   validateRequest(recordSalarySchema),
   staffController.recordSalary,
+);
+router.post(
+  "/:id/salary/void",
+  validateRequest(voidSalarySchema),
+  staffController.voidSalary,
 );
 
 export default router;

@@ -116,6 +116,44 @@ class GoatRepository {
     );
   }
 
+  /** Update a single weight entry in-place via the positional operator. */
+  async updateWeight(id, weightId, patch) {
+    const set = {};
+    for (const [k, v] of Object.entries(patch)) {
+      set[`weightHistory.$.${k}`] = v;
+    }
+    return await GoatModel.findOneAndUpdate(
+      { _id: id, isDeleted: false, "weightHistory._id": weightId },
+      { $set: set },
+      { new: true },
+    );
+  }
+
+  /** Remove a single weight entry. */
+  async removeWeight(id, weightId) {
+    return await GoatModel.findOneAndUpdate(
+      { _id: id, isDeleted: false },
+      { $pull: { weightHistory: { _id: weightId } } },
+      { new: true },
+    );
+  }
+
+  /** Lean existence lookup for lineage/relationship validation. */
+  async findRefById(id) {
+    return await GoatModel.findOne(
+      { _id: id, isDeleted: false },
+      { _id: 1, gender: 1 },
+    ).lean();
+  }
+
+  /** Count goats that reference the given goat as a parent (sire or dam). */
+  async countChildren(parentId) {
+    return await GoatModel.countDocuments({
+      isDeleted: false,
+      $or: [{ sireId: parentId }, { damId: parentId }],
+    });
+  }
+
   async softDelete(id) {
     return await GoatModel.findOneAndUpdate(
       { _id: id, isDeleted: false },

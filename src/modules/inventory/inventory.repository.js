@@ -43,6 +43,18 @@ class InventoryRepository {
     );
   }
 
+  /**
+   * Atomic, non-negative stock-out: only decrements when enough stock exists.
+   * Returns null if the item is missing/deleted or stock is insufficient.
+   */
+  async decrementStock(id, qty) {
+    return await InventoryItemModel.findOneAndUpdate(
+      { _id: id, isDeleted: false, currentStock: { $gte: qty } },
+      { $inc: { currentStock: -qty } },
+      { new: true },
+    );
+  }
+
   async setStock(id, value) {
     return await InventoryItemModel.findOneAndUpdate(
       { _id: id, isDeleted: false },
@@ -61,6 +73,15 @@ class InventoryRepository {
 
   async createMovement(data) {
     return await StockMovementModel.create(data);
+  }
+
+  async findMovementById(id) {
+    return await StockMovementModel.findById(id);
+  }
+
+  /** True if a compensating movement already reverses the given movement. */
+  async hasReversal(movementId) {
+    return await StockMovementModel.exists({ reversalOf: movementId });
   }
 
   async listMovements(itemId, limit = 50) {

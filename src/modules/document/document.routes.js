@@ -44,6 +44,21 @@ const idSchema = z.object({
   query: empty,
   body: empty,
 });
+const moveSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z
+    .object({
+      relatedGoat: objectIdSchema.optional().nullable(),
+      relatedClient: objectIdSchema.optional().nullable(),
+    })
+    .refine(
+      (b) =>
+        typeof b.relatedGoat !== "undefined" ||
+        typeof b.relatedClient !== "undefined",
+      { message: "Provide relatedGoat and/or relatedClient" },
+    ),
+  query: empty,
+});
 
 router.use(authenticate);
 
@@ -61,6 +76,12 @@ router.post(
   WRITE,
   validateRequest(createSchema),
   documentController.create,
+);
+router.patch(
+  "/:id/move",
+  WRITE,
+  validateRequest(moveSchema),
+  documentController.move,
 );
 router.delete(
   "/:id",

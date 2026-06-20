@@ -49,6 +49,22 @@ const SaleSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Finance ledger transaction posted for this sale — used to reverse it.
+    financeTxId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Transaction",
+      default: null,
+    },
+
+    // Void / soft-delete bookkeeping.
+    voided: { type: Boolean, default: false, index: true },
+    voidedAt: { type: Date, default: null },
+    voidedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
     isDeleted: { type: Boolean, default: false, index: true },
   },
   { timestamps: true },

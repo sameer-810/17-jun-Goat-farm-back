@@ -106,6 +106,45 @@ const billingController = {
     sendSuccess(res, { data: toInvoiceDto(invoice) });
   }),
 
+  cancelInvoice: asyncHandler(async (req, res) => {
+    const invoice = await billingService.cancelInvoice(req.validated.params.id);
+    activityLogService.record(req, {
+      action: "billing.cancel",
+      entityType: "Invoice",
+      entityId: invoice._id,
+      description: `${invoice.invoiceNo} cancelled`,
+    });
+    sendSuccess(res, { data: toInvoiceDto(invoice) });
+  }),
+
+  updateInvoice: asyncHandler(async (req, res) => {
+    const invoice = await billingService.updateInvoice(
+      req.validated.params.id,
+      req.validated.body,
+    );
+    activityLogService.record(req, {
+      action: "billing.update",
+      entityType: "Invoice",
+      entityId: invoice._id,
+      description: `${invoice.invoiceNo} updated`,
+    });
+    sendSuccess(res, { data: toInvoiceDto(invoice) });
+  }),
+
+  reversePayment: asyncHandler(async (req, res) => {
+    const invoice = await billingService.reversePayment(
+      req.validated.params.id,
+      req.user,
+    );
+    activityLogService.record(req, {
+      action: "billing.reverse_payment",
+      entityType: "Invoice",
+      entityId: invoice._id,
+      description: `${invoice.invoiceNo} payment reversed`,
+    });
+    sendSuccess(res, { data: toInvoiceDto(invoice) });
+  }),
+
   myPayments: asyncHandler(async (req, res) => {
     const items = await billingService.myPayments(req.user.id);
     sendSuccess(res, { data: toPaymentListDto(items) });

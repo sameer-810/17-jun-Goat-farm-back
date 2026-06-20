@@ -10,6 +10,8 @@ import {
   sellGoatSchema,
   listSalesSchema,
   saleIdParamSchema,
+  buyerIdParamSchema,
+  updateBuyerSchema,
 } from "./sales.validation.js";
 
 const router = express.Router();
@@ -28,10 +30,25 @@ router.post(
   validateRequest(createBuyerSchema),
   salesController.createBuyer,
 );
+router.patch(
+  "/buyers/:id",
+  validateRequest(updateBuyerSchema),
+  salesController.updateBuyer,
+);
+router.delete(
+  "/buyers/:id",
+  validateRequest(buyerIdParamSchema),
+  salesController.deleteBuyer,
+);
 
 router.get("/", validateRequest(listSalesSchema), salesController.list);
 router.get("/stats", salesController.stats);
 router.post("/", validateRequest(sellGoatSchema), salesController.sell);
 router.get("/:id", validateRequest(saleIdParamSchema), salesController.getById);
+router.post(
+  "/:id/void",
+  validateRequest(saleIdParamSchema),
+  salesController.voidSale,
+);
 
 export default router;

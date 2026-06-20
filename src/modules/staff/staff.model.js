@@ -3,7 +3,11 @@ import mongoose from "mongoose";
 const StaffSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, index: true },
-    designation: { type: String, default: "worker" }, // worker, vet, helper, manager, guard
+    designation: {
+      type: String,
+      enum: ["worker", "vet", "helper", "manager", "guard"],
+      default: "worker",
+    },
     phone: { type: String, default: "", trim: true },
     photo: { type: String, default: "" },
     // Optional link to a login account (User with matching role).
@@ -72,6 +76,11 @@ const SalaryRecordSchema = new mongoose.Schema(
     paidDate: { type: Date, default: Date.now },
     note: { type: String, default: "" },
     financePosted: { type: Boolean, default: false }, // guards double finance entry
+    financeTxId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Transaction",
+      default: null,
+    },
     recordedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

@@ -100,3 +100,22 @@ export const addWeightSchema = z.object({
   }),
   query: empty,
 });
+
+export const updateWeightSchema = z.object({
+  params: z.object({ id: objectIdSchema, weightId: objectIdSchema }),
+  body: z
+    .object({
+      weightKg: z.number().positive().optional(),
+      note: z.string().optional(),
+    })
+    .refine((b) => Object.keys(b).length > 0, {
+      message: "Provide weightKg and/or note to update",
+    }),
+  query: empty,
+});
+
+export const weightIdParamSchema = z.object({
+  params: z.object({ id: objectIdSchema, weightId: objectIdSchema }),
+  query: empty,
+  body: empty,
+});

@@ -111,10 +111,30 @@ class StaffRepository {
       .lean();
   }
 
-  async markSalaryPosted(id) {
-    return await SalaryRecordModel.findByIdAndUpdate(id, {
-      financePosted: true,
-    });
+  async salaryRecord(staffId, month) {
+    return await SalaryRecordModel.findOne({ staffId, month });
+  }
+
+  /**
+   * Atomically claim the finance-posting slot: flips financePosted false→true
+   * and stores the tx id in one conditional update. Returns the updated doc only
+   * when this caller won the race (matched financePosted:false), else null so
+   * concurrent requests can't double-post.
+   */
+  async claimSalaryPosted(id, financeTxId) {
+    return await SalaryRecordModel.findOneAndUpdate(
+      { _id: id, financePosted: false },
+      { $set: { financePosted: true, financeTxId } },
+      { new: true },
+    );
+  }
+
+  async resetSalaryPosting(id) {
+    return await SalaryRecordModel.findByIdAndUpdate(
+      id,
+      { $set: { status: "pending", financePosted: false, financeTxId: null } },
+      { new: true },
+    );
   }
 
   async salaryPaidThisMonth(month) {

@@ -61,6 +61,34 @@ const healthController = {
     sendSuccess(res, { data: toHealthDto(record) });
   }),
 
+  cancel: asyncHandler(async (req, res) => {
+    const record = await healthService.cancel(
+      req.validated.params.id,
+      req.validated.body,
+      req.user,
+    );
+    activityLogService.record(req, {
+      action: "health.cancel",
+      entityType: "HealthRecord",
+      entityId: record._id,
+    });
+    sendSuccess(res, { data: toHealthDto(record) });
+  }),
+
+  reopen: asyncHandler(async (req, res) => {
+    const record = await healthService.reopen(
+      req.validated.params.id,
+      req.validated.body,
+      req.user,
+    );
+    activityLogService.record(req, {
+      action: "health.reopen",
+      entityType: "HealthRecord",
+      entityId: record._id,
+    });
+    sendSuccess(res, { data: toHealthDto(record) });
+  }),
+
   update: asyncHandler(async (req, res) => {
     const record = await healthService.update(
       req.validated.params.id,

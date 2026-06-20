@@ -15,9 +15,33 @@ class HealthService {
     return null;
   }
 
+  /**
+   * #6 SCOPING — explicit, robust ownership assertion for a single record.
+   * A CLIENT may only access a record whose goat they own. We resolve the
+   * goat fresh (not relying solely on a populated snapshot) and delegate to
+   * the goat service, which throws 404 when the client does not own the goat.
+   * No-op for staff roles.
+   */
+  async assertCanAccessRecord(record, actor) {
+    if (actor.role !== ROLES.CLIENT) return;
+    const goatId = record.goatId?._id || record.goatId;
+    if (!goatId) throw new AppError("Record not found", 404);
+    // Throws 404 if the client does not own this goat.
+    await goatService.getById(goatId, actor);
+  }
+
   async createRecord(payload, actor) {
     const goat = await goatRepository.findById(payload.goatId);
     if (!goat) throw new AppError("Goat not found", 404);
+
+    // #14 — a health record (or applied health status) only makes sense for a
+    // living, on-farm goat. Reject for sold/deceased/transferred goats.
+    if (goat.status !== "active") {
+      throw new AppError(
+        `Cannot create a health record for a ${goat.status} goat`,
+        409,
+      );
+    }
 
     const isSchedulable = SCHEDULABLE_TYPES.includes(payload.type);
     const scheduled = isSchedulable && payload.dueDate && !payload.performedAt;
@@ -86,6 +110,54 @@ class HealthService {
     return await healthRepository.updateById(id, patch);
   }
 
+  /**
+   * #2 — Cancel a scheduled/overdue item. The `cancelled` status was
+   * previously unreachable. Only open (scheduled/overdue) items can be
+   * cancelled; completed/already-cancelled items are rejected.
+   */
+  async cancel(id, payload, actor) {
+    const record = await healthRepository.findById(id);
+    if (!record) throw new AppError("Record not found", 404);
+    if (!["scheduled", "overdue"].includes(record.status)) {
+      throw new AppError(
+        `Only scheduled or overdue items can be cancelled (current: ${record.status})`,
+        409,
+      );
+    }
+    const patch = { status: "cancelled", recordedBy: actor.id };
+    if (payload?.vetNotes) patch.vetNotes = payload.vetNotes;
+    return await healthRepository.updateById(id, patch);
+  }
+
+  /**
+   * #2 — Reopen a completed record back to "scheduled" so it can be redone.
+   * Requires a dueDate (existing or supplied) so the reopened item lands on
+   * the schedule/reminder pipeline. Only completed records can be reopened.
+   */
+  async reopen(id, payload, actor) {
+    const record = await healthRepository.findById(id);
+    if (!record) throw new AppError("Record not found", 404);
+    if (record.status !== "completed") {
+      throw new AppError(
+        `Only completed records can be reopened (current: ${record.status})`,
+        409,
+      );
+    }
+    const dueDate = payload?.dueDate || record.dueDate;
+    if (!dueDate) {
+      throw new AppError("A dueDate is required to reopen this record", 400);
+    }
+    const patch = {
+      status: "scheduled",
+      dueDate,
+      completedAt: null,
+      performedAt: null,
+      reminderSent: false,
+      recordedBy: actor.id,
+    };
+    return await healthRepository.updateById(id, patch);
+  }
+
   async timelineForGoat(goatId, actor) {
     // Ensures clients can only read their own goats' timeline.
     await goatService.getById(goatId, actor);
@@ -109,9 +181,7 @@ class HealthService {
   async getById(id, actor) {
     const record = await healthRepository.findById(id);
     if (!record) throw new AppError("Record not found", 404);
-    if (actor.role === ROLES.CLIENT) {
-      await goatService.getById(record.goatId._id || record.goatId, actor);
-    }
+    await this.assertCanAccessRecord(record, actor);
     return record;
   }
 
@@ -130,11 +200,18 @@ class HealthService {
       if (typeof patch[f] !== "undefined") update[f] = patch[f];
     }
     if (patch.appliedHealthStatus) {
+      // #14 — only apply a health status to a still-active goat.
+      const goatId = record.goatId?._id || record.goatId;
+      const goat = await goatRepository.findById(goatId);
+      if (!goat) throw new AppError("Goat not found", 404);
+      if (goat.status !== "active") {
+        throw new AppError(
+          `Cannot apply health status to a ${goat.status} goat`,
+          409,
+        );
+      }
       update.appliedHealthStatus = patch.appliedHealthStatus;
-      await goatRepository.setHealthStatus(
-        record.goatId._id || record.goatId,
-        patch.appliedHealthStatus,
-      );
+      await goatRepository.setHealthStatus(goatId, patch.appliedHealthStatus);
     }
     return await healthRepository.updateById(id, update);
   }

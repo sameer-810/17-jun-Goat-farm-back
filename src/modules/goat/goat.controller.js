@@ -76,6 +76,36 @@ const goatController = {
     sendSuccess(res, { data: toGoatDto(goat) });
   }),
 
+  updateWeight: asyncHandler(async (req, res) => {
+    const goat = await goatService.updateWeight(
+      req.validated.params.id,
+      req.validated.params.weightId,
+      req.validated.body,
+      req.user,
+    );
+    activityLogService.record(req, {
+      action: "goat.update_weight",
+      entityType: "Goat",
+      entityId: goat._id,
+      description: `Edited weight entry ${req.validated.params.weightId}`,
+    });
+    sendSuccess(res, { data: toGoatDto(goat) });
+  }),
+
+  removeWeight: asyncHandler(async (req, res) => {
+    const goat = await goatService.removeWeight(
+      req.validated.params.id,
+      req.validated.params.weightId,
+    );
+    activityLogService.record(req, {
+      action: "goat.remove_weight",
+      entityType: "Goat",
+      entityId: goat._id,
+      description: `Removed weight entry ${req.validated.params.weightId}`,
+    });
+    sendSuccess(res, { data: toGoatDto(goat) });
+  }),
+
   qr: asyncHandler(async (req, res) => {
     const data = await goatService.qrImage(req.validated.params.id, req.user);
     sendSuccess(res, { data });

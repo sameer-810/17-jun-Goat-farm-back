@@ -1,7 +1,9 @@
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { env } from "../../config/env.js";
 import { AppError } from "../../utils/AppError.js";
+import { ROLES } from "../../config/roles.js";
 import { userRepository } from "../user/user.repository.js";
 import { userService } from "../user/user.service.js";
 import {
@@ -11,14 +13,25 @@ import {
   emailVerificationEmail,
 } from "../../utils/emailService.js";
 
+// Fixed-cost hash compared against when the email is unknown, so login timing
+// doesn't reveal whether an account exists (user-enumeration defense).
+const DUMMY_HASH = bcrypt.hashSync("timing-equalizer-not-a-real-password", 12);
+
+// Cryptographically-random 6-digit code (emailed OTP / reset / verify codes).
+const sixDigitCode = () => String(crypto.randomInt(100000, 1000000));
+
 const authService = {
   async login({ email, password }) {
     const user = await userRepository.findByEmail(email);
-    if (!user) throw new AppError("Invalid credentials", 401);
+    // Always run a bcrypt compare (dummy hash when unknown) so the response
+    // time / error is identical for "no such email" and "wrong password".
+    const ok = await bcrypt.compare(
+      password,
+      user ? user.passwordHash : DUMMY_HASH,
+    );
+    if (!user || !ok) throw new AppError("Invalid credentials", 401);
+    // "Disabled" is only revealed AFTER credentials are proven correct.
     if (!user.isActive) throw new AppError("Account disabled", 403);
-
-    const ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok) throw new AppError("Invalid credentials", 401);
 
     await userRepository.updateById(user._id, { lastLoginAt: new Date() });
 
@@ -30,11 +43,11 @@ const authService = {
   },
 
   async register(data) {
-    const user = await userService.createUser(data);
+    // Public registration is always a client account, regardless of any role
+    // sent in the body.
+    const user = await userService.createUser({ ...data, role: ROLES.CLIENT });
 
-    const verificationToken = String(
-      Math.floor(100000 + Math.random() * 900000),
-    );
+    const verificationToken = sixDigitCode();
     await userRepository.updateById(user._id, {
       emailVerificationToken: verificationToken,
     });
@@ -96,7 +109,7 @@ const authService = {
     if (!user) {
       return { message: "If the email exists, a reset code has been sent" };
     }
-    const resetToken = String(Math.floor(100000 + Math.random() * 900000));
+    const resetToken = sixDigitCode();
     const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
     await userRepository.updateById(user._id, {
       passwordResetToken: resetToken,
@@ -168,9 +181,7 @@ const authService = {
     const user = await userRepository.findByEmail(email);
     if (!user) throw new AppError("User not found", 404);
     if (user.emailVerified) throw new AppError("Email already verified", 400);
-    const verificationToken = String(
-      Math.floor(100000 + Math.random() * 900000),
-    );
+    const verificationToken = sixDigitCode();
     await userRepository.updateById(user._id, {
       emailVerificationToken: verificationToken,
     });
@@ -185,7 +196,7 @@ const authService = {
   async requestOtp({ email }) {
     const user = await userRepository.findByEmail(email);
     if (!user) return { message: "If the email exists, an OTP has been sent" };
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const otp = sixDigitCode();
     await userRepository.updateById(user._id, {
       otpCode: otp,
       otpExpires: new Date(Date.now() + 10 * 60 * 1000),
@@ -201,12 +212,14 @@ const authService = {
 
   async verifyOtp({ email, otp }) {
     const user = await userRepository.findByEmail(email);
-    if (!user || user.otpCode !== otp) {
+    if (!user || !user.otpCode || user.otpCode !== otp) {
       throw new AppError("Invalid OTP", 400);
     }
     if (!user.otpExpires || user.otpExpires < new Date()) {
       throw new AppError("OTP expired", 400);
     }
+    // Mirror the login checks — OTP must not log in a disabled account.
+    if (!user.isActive) throw new AppError("Account disabled", 403);
     await userRepository.updateById(user._id, {
       otpCode: null,
       otpExpires: null,

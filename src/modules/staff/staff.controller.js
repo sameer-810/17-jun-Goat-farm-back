@@ -84,6 +84,21 @@ const staffController = {
     sendSuccess(res, { data: toSalaryDto(sal) });
   }),
 
+  voidSalary: asyncHandler(async (req, res) => {
+    const sal = await staffService.voidSalary(
+      req.validated.params.id,
+      req.validated.body.month,
+      req.user.id,
+    );
+    activityLogService.record(req, {
+      action: "staff.salary.void",
+      entityType: "Staff",
+      entityId: req.validated.params.id,
+      description: `Salary void ${req.validated.body.month}`,
+    });
+    sendSuccess(res, { data: toSalaryDto(sal) });
+  }),
+
   salary: asyncHandler(async (req, res) => {
     const items = await staffService.salary(req.validated.params.id);
     sendSuccess(res, { data: items.map(toSalaryDto) });

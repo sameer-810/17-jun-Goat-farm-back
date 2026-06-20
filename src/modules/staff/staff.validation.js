@@ -11,12 +11,17 @@ const dateLike = z
   .datetime()
   .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/));
 const monthLike = z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM");
+const notFutureMonth = monthLike.refine(
+  (m) => m <= new Date().toISOString().slice(0, 7),
+  "month cannot be in the future",
+);
 const dayLike = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+const designationEnum = z.enum(["worker", "vet", "helper", "manager", "guard"]);
 
 export const createStaffSchema = z.object({
   body: z.object({
     name: z.string().trim().min(2),
-    designation: z.string().optional(),
+    designation: designationEnum.optional(),
     phone: z.string().trim().optional(),
     photo: z.string().optional(),
     userId: objectIdSchema.optional().nullable(),
@@ -33,7 +38,7 @@ export const updateStaffSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
     name: z.string().trim().min(2).optional(),
-    designation: z.string().optional(),
+    designation: designationEnum.optional(),
     phone: z.string().trim().optional(),
     photo: z.string().optional(),
     salaryAmount: z.number().min(0).optional(),
@@ -80,11 +85,17 @@ export const attendanceQuerySchema = z.object({
 export const recordSalarySchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
-    month: monthLike.optional(),
+    month: notFutureMonth.optional(),
     amount: z.number().min(0).optional(),
     status: z.enum(["pending", "paid"]).optional(),
     paidDate: dateLike.optional(),
     note: z.string().optional(),
   }),
+  query: empty,
+});
+
+export const voidSalarySchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({ month: notFutureMonth }),
   query: empty,
 });
