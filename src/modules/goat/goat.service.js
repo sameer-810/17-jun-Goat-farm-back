@@ -291,7 +291,7 @@ class GoatService {
   /** Returns a PNG data URL encoding a deep link to the goat passport. */
   async qrImage(id, actor) {
     const goat = await this.getById(id, actor);
-    const payload = `goatfarm://goat/${goat.qrToken}`;
+    const payload = `rashtrafarm://goat/${goat.qrToken}`;
     const dataUrl = await QRCode.toDataURL(payload, {
       width: 512,
       margin: 1,

@@ -35,9 +35,9 @@ async function sendEmail({ to, subject, html, text }) {
 
 function welcomeEmail({ name }) {
   return {
-    subject: "Welcome to Goat Farm Manager",
+    subject: "Welcome to Rashtrafarm",
     text: `Hi ${name}, your account is ready.`,
-    html: `<p>Hi ${name},</p><p>Welcome to <b>Goat Farm Manager</b>. Your account is ready.</p>`,
+    html: `<p>Hi ${name},</p><p>Welcome to <b>Rashtrafarm</b>. Your account is ready.</p>`,
   };
 }
 

@@ -139,6 +139,18 @@ const DEMO_USERS = [
     role: ROLES.CLIENT,
     phone: "+919000000005",
   },
+  // The account given to the Google Play review team in Play Console →
+  // App access. It is an owner so a reviewer can open every module in one
+  // sign-in, and it carries its own strong password rather than the shared
+  // demo one — the credentials are printed in a public store listing form.
+  {
+    firstName: "Play",
+    lastName: "Reviewer",
+    email: "demo.reviewer@goatfarm.app",
+    role: ROLES.OWNER,
+    phone: "+919000000009",
+    password: "GoatFarmDemo2026!",
+  },
 ];
 
 async function wipeDemoData() {
@@ -166,20 +178,24 @@ async function wipeDemoData() {
 }
 
 async function seedUsersAndPackages() {
-  const passwordHash = await bcrypt.hash(PASSWORD, 12);
+  const sharedHash = await bcrypt.hash(PASSWORD, 12);
   const users = {};
   for (const u of DEMO_USERS) {
+    // `password` on a user overrides the shared demo password.
+    const { password, ...fields } = u;
     let user = await UserModel.findOne({ email: u.email, isDeleted: false });
     if (!user) {
       user = await UserModel.create({
-        ...u,
-        passwordHash,
+        ...fields,
+        passwordHash: password ? await bcrypt.hash(password, 12) : sharedHash,
         emailVerified: true,
         isActive: true,
       });
       logger.info(`Created user: ${u.email} (${u.role})`);
     }
-    users[u.role] = user;
+    // The first account for a role wins, so the demo owner stays the one the
+    // rest of the seed attributes its records to, not the reviewer account.
+    if (!users[u.role]) users[u.role] = user;
   }
 
   const packages = {};
@@ -213,16 +229,23 @@ async function makeGoat(spec) {
 async function seed() {
   await connectDb();
 
+  // Accounts and packages are upserted on EVERY run, including the early exit
+  // below. The docstring promises they are "always upserted", but running
+  // before the goat-count check is what actually delivers that: otherwise a
+  // newly added login (the Play reviewer account, say) never reaches a server
+  // that already has farm data, unless you wipe it — which is not a trade
+  // anyone should have to make to add one user.
+  const { users, packages } = await seedUsersAndPackages();
+
   const goatCount = await GoatModel.countDocuments({});
   if (goatCount > 0 && !FORCE) {
     logger.info(
-      `Demo data already present (${goatCount} goats). Re-run with "-- --force" to reset.`,
+      `Accounts and packages are up to date. Farm data already present ` +
+        `(${goatCount} goats) — re-run with "--force" to rebuild it.`,
     );
     process.exit(0);
   }
   if (FORCE) await wipeDemoData();
-
-  const { users, packages } = await seedUsersAndPackages();
   const owner = users[ROLES.OWNER];
   const manager = users[ROLES.MANAGER];
   const worker = users[ROLES.WORKER];
