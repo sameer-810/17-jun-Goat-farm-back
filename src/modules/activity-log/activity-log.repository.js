@@ -20,6 +20,14 @@ class ActivityLogRepository {
       populate: { path: "userId", select: "firstName lastName email role" },
     });
   }
+
+  /** Strips network identifiers from a deleted user's audit entries. */
+  async anonymiseUser(userId) {
+    return await ActivityLogModel.updateMany(
+      { userId },
+      { $set: { ipAddress: "", userAgent: "" } },
+    );
+  }
 }
 
 export const activityLogRepository = new ActivityLogRepository();

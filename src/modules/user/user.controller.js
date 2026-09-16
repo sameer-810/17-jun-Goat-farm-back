@@ -31,6 +31,17 @@ const userController = {
     sendSuccess(res, { data: result });
   }),
 
+  deleteMe: asyncHandler(async (req, res) => {
+    const result = await userService.deleteMe(req.user.id, req.validated.body);
+    activityLogService.record(req, {
+      action: "user.delete_self",
+      entityType: "User",
+      entityId: req.user.id,
+      description: `${req.user.role} deleted their own account`,
+    });
+    sendSuccess(res, { data: result });
+  }),
+
   list: asyncHandler(async (req, res) => {
     const { page, limit, role, search } = req.validated.query;
     const result = await userService.list({ page, limit, role, search });

@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { userRepository } from "./user.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { ROLES } from "../../config/roles.js";
+import { activityLogRepository } from "../activity-log/activity-log.repository.js";
 
 class UserService {
   /**
@@ -60,6 +61,46 @@ class UserService {
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await userRepository.updateById(id, { passwordHash, refreshToken: null });
     return { message: "Password updated" };
+  }
+
+  /**
+   * Self-service account deletion (App Store 5.1.1(v), Play's in-app deletion).
+   *
+   * Takes effect immediately: the login stops working and the person's name,
+   * email, phone and password are scrubbed from the user document. The
+   * document itself is kept, soft-deleted, because farm records — tasks,
+   * payments, activity logs — reference it by id, and those belong to the farm,
+   * not to the person (see public/delete-account.html in the app repo).
+   *
+   * The email is replaced rather than cleared: it is required, and the unique
+   * index only covers non-deleted users, so the address is free to register
+   * again straight away.
+   */
+  async deleteMe(id, { password }) {
+    const user = await userRepository.findById(id);
+    if (!user) throw new AppError("User not found", 404);
+    const ok = await bcrypt.compare(password, user.passwordHash);
+    if (!ok) throw new AppError("Password is incorrect", 400);
+
+    await userRepository.updateById(id, {
+      firstName: "Deleted",
+      lastName: "user",
+      email: `deleted-${id}@deleted.invalid`,
+      phone: "",
+      passwordHash: "deleted",
+      avatar: "",
+      refreshToken: null,
+      emailVerificationToken: null,
+      passwordResetToken: null,
+      passwordResetExpires: null,
+      otpCode: null,
+      otpExpires: null,
+      isActive: false,
+      isDeleted: true,
+      deletedAt: new Date(),
+    });
+    await activityLogRepository.anonymiseUser(id);
+    return { message: "Account deleted" };
   }
 
   async list(params) {

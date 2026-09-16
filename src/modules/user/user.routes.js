@@ -7,6 +7,7 @@ import { userController } from "./user.controller.js";
 import {
   updateProfileSchema,
   changePasswordSchema,
+  deleteMeSchema,
   listUsersSchema,
   createUserSchema,
   userIdParamSchema,
@@ -30,6 +31,7 @@ router.post(
   validateRequest(changePasswordSchema),
   userController.changePassword,
 );
+router.delete("/me", validateRequest(deleteMeSchema), userController.deleteMe);
 
 // Management (Owner, or Manager with MANAGE_USERS)
 router.get(
