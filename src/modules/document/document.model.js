@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 export const DOCUMENT_TYPES = [
   "agreement",
@@ -42,6 +43,9 @@ const DocumentSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+DocumentSchema.plugin(tenantPlugin);
 
 const DocumentModel = mongoose.model("Document", DocumentSchema);
 

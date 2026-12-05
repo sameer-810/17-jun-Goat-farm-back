@@ -7,9 +7,15 @@ import { logger } from "./src/config/logger.js";
 import { setupSocketHandlers } from "./src/config/socket.js";
 import { startHealthReminderCron } from "./src/modules/health/health.cron.js";
 import { startBillingCron } from "./src/modules/billing/billing.cron.js";
+import { ensureFarms } from "./src/modules/farm/farm.migration.js";
 
 async function bootstrap() {
   await connectDb();
+
+  // Moves data from before farms existed into the first farm (no-op after
+  // that). Must finish before requests or scheduled jobs touch the data.
+  const farms = await ensureFarms();
+  logger.info(farms, "Farm check complete");
 
   startHealthReminderCron();
   startBillingCron();

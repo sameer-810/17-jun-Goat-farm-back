@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 import { ROLE_VALUES, PERMISSIONS } from "../../config/roles.js";
 
 const PERMISSION_VALUES = Object.values(PERMISSIONS);
@@ -71,6 +72,9 @@ UserSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 UserSchema.index({ role: 1, isActive: 1, isDeleted: 1 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+UserSchema.plugin(tenantPlugin);
 
 const UserModel = mongoose.model("User", UserSchema);
 

@@ -3,6 +3,7 @@ import { userRepository } from "./user.repository.js";
 import { AppError } from "../../utils/AppError.js";
 import { ROLES } from "../../config/roles.js";
 import { activityLogRepository } from "../activity-log/activity-log.repository.js";
+import { runGlobal } from "../../config/tenantContext.js";
 
 class UserService {
   /**
@@ -11,13 +12,7 @@ class UserService {
    */
   async createUser(data) {
     const email = String(data.email).toLowerCase();
-    const existing = await userRepository.findByEmail(email);
-    if (existing) throw new AppError("Email already in use", 409);
-
-    if (data.phone) {
-      const byPhone = await userRepository.findByPhone(data.phone);
-      if (byPhone) throw new AppError("Phone already in use", 409);
-    }
+    await this.assertEmailAndPhoneFree(email, data.phone);
 
     const passwordHash = await bcrypt.hash(data.password, 12);
 
@@ -33,7 +28,24 @@ class UserService {
       clientId: data.clientId || null,
       staffId: data.staffId || null,
       language: data.language || "en",
+      // Sign-up passes the farm explicitly; inside a request the tenant
+      // plugin stamps the current farm.
+      ...(data.farmId ? { farmId: data.farmId } : {}),
     });
+  }
+
+  /**
+   * One login = one person, across every farm: email and phone are checked
+   * globally, not just inside the current farm.
+   */
+  async assertEmailAndPhoneFree(email, phone) {
+    const existing = await runGlobal(() => userRepository.findByEmail(email));
+    if (existing) throw new AppError("Email already in use", 409);
+
+    if (phone) {
+      const byPhone = await runGlobal(() => userRepository.findByPhone(phone));
+      if (byPhone) throw new AppError("Phone already in use", 409);
+    }
   }
 
   async getById(id) {

@@ -1,4 +1,5 @@
 import { billingRepository } from "./billing.repository.js";
+import { runGlobal, runWithFarm } from "../../config/tenantContext.js";
 import { financeService } from "../finance/finance.service.js";
 import { notificationService } from "../notification/notification.service.js";
 import { getNextSequence } from "../common/counter.model.js";
@@ -280,17 +281,28 @@ class BillingService {
     const orderId = entity.order_id;
     if (!orderId) return { handled: false };
     const { InvoiceModel } = await import("./billing.model.js");
-    const invoice = await InvoiceModel.findOne({
-      razorpayOrderId: orderId,
-      isDeleted: false,
-    }).populate("clientUserId", "firstName lastName email phone");
-    if (!invoice || invoice.status === "paid") return { handled: false };
-    const updated = await this.applyPaidGatewayResult(invoice, {
-      razorpayOrderId: orderId,
-      razorpayPaymentId: entity.id,
-      recordedBy: null,
+    // Razorpay doesn't know about farms: find the invoice across farms, then
+    // record the payment inside the invoice's own farm.
+    const found = await runGlobal(() =>
+      InvoiceModel.findOne(
+        { razorpayOrderId: orderId, isDeleted: false },
+        { _id: 1, farmId: 1 },
+      ).lean(),
+    );
+    if (!found) return { handled: false };
+    return await runWithFarm(found.farmId, async () => {
+      const invoice = await InvoiceModel.findOne({
+        _id: found._id,
+        isDeleted: false,
+      }).populate("clientUserId", "firstName lastName email phone");
+      if (!invoice || invoice.status === "paid") return { handled: false };
+      const updated = await this.applyPaidGatewayResult(invoice, {
+        razorpayOrderId: orderId,
+        razorpayPaymentId: entity.id,
+        recordedBy: null,
+      });
+      return { handled: updated?.status === "paid" };
     });
-    return { handled: updated?.status === "paid" };
   }
 
   // ---- Admin invoice corrections (B1) ----

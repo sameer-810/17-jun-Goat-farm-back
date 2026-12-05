@@ -25,6 +25,10 @@ export const registerSchema = z.object({
     // is sent, register() forces client — defense in depth.)
     role: z.literal(ROLES.CLIENT).optional(),
     language: z.enum(["en", "hi"]).optional(),
+    // "Start a new farm": the new farm's name (the person becomes its owner).
+    farmName: z.string().trim().min(2).max(80).optional(),
+    // "Join a farm": the code the farm shared (the person becomes a client).
+    joinCode: z.string().trim().min(4).max(12).optional(),
   }),
   query: empty,
   params: empty,

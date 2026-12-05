@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 const ProofSchema = new mongoose.Schema(
   {
@@ -85,6 +86,9 @@ const TaskSchema = new mongoose.Schema(
 
 TaskSchema.index({ assignedTo: 1, status: 1, dueDate: 1 });
 TaskSchema.index({ status: 1, dueDate: 1 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+TaskSchema.plugin(tenantPlugin);
 
 const TaskModel = mongoose.model("Task", TaskSchema);
 

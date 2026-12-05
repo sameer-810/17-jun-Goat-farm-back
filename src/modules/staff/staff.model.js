@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 const StaffSchema = new mongoose.Schema(
   {
@@ -90,6 +91,11 @@ const SalaryRecordSchema = new mongoose.Schema(
   { timestamps: true },
 );
 SalaryRecordSchema.index({ staffId: 1, month: 1 }, { unique: true });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+StaffSchema.plugin(tenantPlugin);
+AttendanceSchema.plugin(tenantPlugin);
+SalaryRecordSchema.plugin(tenantPlugin);
 
 const StaffModel = mongoose.model("Staff", StaffSchema);
 const AttendanceModel = mongoose.model("Attendance", AttendanceSchema);

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 export const EXPENSE_CATEGORIES = [
   "feed",
@@ -75,6 +76,9 @@ const TransactionSchema = new mongoose.Schema(
 );
 
 TransactionSchema.index({ type: 1, category: 1, date: -1 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+TransactionSchema.plugin(tenantPlugin);
 
 const TransactionModel = mongoose.model("Transaction", TransactionSchema);
 

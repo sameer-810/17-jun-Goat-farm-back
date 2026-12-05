@@ -16,6 +16,7 @@ import notificationRoutes from "../modules/notification/notification.routes.js";
 import documentRoutes from "../modules/document/document.routes.js";
 import reportsRoutes from "../modules/reports/reports.routes.js";
 import mediaRoutes from "../modules/media/media.routes.js";
+import farmRoutes from "../modules/farm/farm.routes.js";
 
 const routes = Router();
 
@@ -36,5 +37,6 @@ routes.use("/documents", documentRoutes);
 routes.use("/reports", reportsRoutes);
 routes.use("/webhooks", webhookRoutes);
 routes.use("/media", mediaRoutes);
+routes.use("/farms", farmRoutes);
 
 export default routes;

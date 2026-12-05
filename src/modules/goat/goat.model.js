@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 const WeightEntrySchema = new mongoose.Schema(
   {
@@ -17,7 +18,8 @@ const WeightEntrySchema = new mongoose.Schema(
 const GoatSchema = new mongoose.Schema(
   {
     // Human-friendly identity (auto-generated: G-0001) + QR payload token.
-    goatId: { type: String, required: true, unique: true, index: true },
+    // Unique per farm (see the compound index below), not across farms.
+    goatId: { type: String, required: true, index: true },
     qrToken: { type: String, required: true, unique: true, index: true },
     earTagNo: { type: String, default: "", trim: true, index: true },
 
@@ -83,11 +85,15 @@ const GoatSchema = new mongoose.Schema(
 );
 
 GoatSchema.index({ "ownership.type": 1, status: 1, isDeleted: 1 });
+GoatSchema.index({ farmId: 1, goatId: 1 }, { unique: true });
 
 GoatSchema.virtual("latestWeight").get(function () {
   if (!this.weightHistory?.length) return null;
   return this.weightHistory[this.weightHistory.length - 1].weightKg;
 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+GoatSchema.plugin(tenantPlugin);
 
 const GoatModel = mongoose.model("Goat", GoatSchema);
 

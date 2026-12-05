@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 /** Configurable monthly per-goat package (e.g. ₹3500 / ₹4000 / ₹4500). */
 const PackageSchema = new mongoose.Schema(
@@ -63,7 +64,8 @@ const LineItemSchema = new mongoose.Schema(
 
 const InvoiceSchema = new mongoose.Schema(
   {
-    invoiceNo: { type: String, required: true, unique: true, index: true },
+    // Unique per farm (compound index below).
+    invoiceNo: { type: String, required: true, index: true },
     clientUserId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -92,6 +94,7 @@ const InvoiceSchema = new mongoose.Schema(
 );
 // One invoice per client per period.
 InvoiceSchema.index({ clientUserId: 1, period: 1 }, { unique: true });
+InvoiceSchema.index({ farmId: 1, invoiceNo: 1 }, { unique: true });
 
 const PaymentSchema = new mongoose.Schema(
   {
@@ -146,6 +149,12 @@ PaymentSchema.index(
     },
   },
 );
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+PackageSchema.plugin(tenantPlugin);
+SubscriptionSchema.plugin(tenantPlugin);
+InvoiceSchema.plugin(tenantPlugin);
+PaymentSchema.plugin(tenantPlugin);
 
 const PackageModel = mongoose.model("Package", PackageSchema);
 const SubscriptionModel = mongoose.model(

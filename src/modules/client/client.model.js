@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 /**
  * Ad Pali client profile — KYC + agreement + billing details for a User
@@ -51,6 +52,9 @@ const ClientProfileSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+ClientProfileSchema.plugin(tenantPlugin);
 
 const ClientProfileModel = mongoose.model("ClientProfile", ClientProfileSchema);
 

@@ -11,6 +11,9 @@
  * collections are wiped on --force (or when no goats exist yet) and rebuilt so
  * IDs and relationships stay consistent.
  *
+ * Everything is seeded into the first farm (created as DEFAULT_FARM_NAME,
+ * "Rashtrafarm", if the database has none yet).
+ *
  * Goat photos use a fixed set of verified Unsplash goat images, indexed per
  * goat, so every goat gets a real, consistent photo with no asset hosting.
  */
@@ -22,7 +25,17 @@ import { ROLES } from "../src/config/roles.js";
 import {
   getNextSequence,
   CounterModel,
+  counterKey,
 } from "../src/modules/common/counter.model.js";
+import { env } from "../src/config/env.js";
+import {
+  runGlobal,
+  runWithFarm,
+  currentFarmId,
+} from "../src/config/tenantContext.js";
+import { FarmModel } from "../src/modules/farm/farm.model.js";
+import { farmService } from "../src/modules/farm/farm.service.js";
+import { ensureFarms } from "../src/modules/farm/farm.migration.js";
 
 import { UserModel } from "../src/modules/user/user.model.js";
 import { GoatModel } from "../src/modules/goat/goat.model.js";
@@ -173,7 +186,13 @@ async function wipeDemoData() {
     SaleModel.deleteMany({}),
     NotificationModel.deleteMany({}),
     DocumentModel.deleteMany({}),
-    CounterModel.deleteMany({ _id: { $in: ["goat", "sale", "invoice"] } }),
+    CounterModel.deleteMany({
+      _id: {
+        $in: ["goat", "sale", "invoice"].map((n) =>
+          counterKey(currentFarmId(), n),
+        ),
+      },
+    }),
   ]);
 }
 
@@ -227,7 +246,6 @@ async function makeGoat(spec) {
 }
 
 async function seed() {
-  await connectDb();
 
   // Accounts and packages are upserted on EVERY run, including the early exit
   // below. The docstring promises they are "always upserted", but running
@@ -236,6 +254,12 @@ async function seed() {
   // that already has farm data, unless you wipe it — which is not a trade
   // anyone should have to make to add one user.
   const { users, packages } = await seedUsersAndPackages();
+
+  // A farm created by this script gets the demo owner as its owner.
+  const farm = await FarmModel.findById(currentFarmId());
+  if (farm && !farm.ownerUserId && users[ROLES.OWNER]) {
+    await farmService.setOwner(farm._id, users[ROLES.OWNER]._id);
+  }
 
   const goatCount = await GoatModel.countDocuments({});
   if (goatCount > 0 && !FORCE) {
@@ -1000,7 +1024,20 @@ async function seed() {
   process.exit(0);
 }
 
-seed().catch((err) => {
+async function main() {
+  await connectDb();
+  // Bring an older single-farm database up to date first.
+  await ensureFarms();
+  const farm = await runGlobal(
+    async () =>
+      (await FarmModel.findOne({ isDeleted: false }).sort({ createdAt: 1 })) ||
+      (await farmService.create({ name: env.DEFAULT_FARM_NAME })),
+  );
+  logger.info(`Seeding into farm "${farm.name}" (${farm._id})`);
+  await runWithFarm(farm._id, seed);
+}
+
+main().catch((err) => {
   logger.error(err, "Seed failed");
   process.exit(1);
 });

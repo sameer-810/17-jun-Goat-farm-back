@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 export const INVENTORY_CATEGORIES = [
   "feed",
@@ -67,6 +68,10 @@ const StockMovementSchema = new mongoose.Schema(
 );
 
 StockMovementSchema.index({ itemId: 1, createdAt: -1 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+InventoryItemSchema.plugin(tenantPlugin);
+StockMovementSchema.plugin(tenantPlugin);
 
 const InventoryItemModel = mongoose.model("InventoryItem", InventoryItemSchema);
 const StockMovementModel = mongoose.model("StockMovement", StockMovementSchema);

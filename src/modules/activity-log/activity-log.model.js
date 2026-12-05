@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 const ActivityLogSchema = new mongoose.Schema(
   {
@@ -21,6 +22,9 @@ const ActivityLogSchema = new mongoose.Schema(
 );
 
 ActivityLogSchema.index({ createdAt: -1 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+ActivityLogSchema.plugin(tenantPlugin);
 
 const ActivityLogModel = mongoose.model("ActivityLog", ActivityLogSchema);
 

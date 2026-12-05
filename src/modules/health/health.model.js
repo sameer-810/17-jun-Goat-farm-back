@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 export const HEALTH_TYPES = [
   "diagnosis",
@@ -74,6 +75,9 @@ const HealthRecordSchema = new mongoose.Schema(
 
 HealthRecordSchema.index({ goatId: 1, createdAt: -1 });
 HealthRecordSchema.index({ status: 1, dueDate: 1 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+HealthRecordSchema.plugin(tenantPlugin);
 
 const HealthRecordModel = mongoose.model("HealthRecord", HealthRecordSchema);
 

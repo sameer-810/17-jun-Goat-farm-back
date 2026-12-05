@@ -3,13 +3,30 @@ import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { toUserDto } from "../user/user.dto.js";
 import { activityLogService } from "../activity-log/activity-log.service.js";
+import { runGlobal } from "../../config/tenantContext.js";
+import { farmService, toFarmDto } from "../farm/farm.service.js";
+
+/**
+ * Sign-in, sign-up and recovery happen before we know the person's farm, so
+ * they look users up across all farms. Activity logs are written to the
+ * user's own farm.
+ */
+const globalHandler = (fn) =>
+  asyncHandler((req, res, next) => runGlobal(() => fn(req, res, next)));
+
+function recordForUser(req, user, entry) {
+  activityLogService.record(req, { ...entry, farmId: user.farmId });
+}
+
+async function farmDtoFor(user) {
+  return toFarmDto(await farmService.getById(user.farmId), user.role);
+}
 
 const authController = {
-  register: asyncHandler(async (req, res) => {
-    const { user, accessToken, refreshToken } = await authService.register(
-      req.validated.body,
-    );
-    activityLogService.record(req, {
+  register: globalHandler(async (req, res) => {
+    const { user, farm, accessToken, refreshToken } =
+      await authService.register(req.validated.body);
+    recordForUser(req, user, {
       action: "auth.register",
       entityType: "User",
       entityId: user._id,
@@ -17,76 +34,91 @@ const authController = {
     });
     sendSuccess(res, {
       statusCode: 201,
-      data: { user: toUserDto(user), accessToken, refreshToken },
+      data: {
+        user: toUserDto(user),
+        farm: toFarmDto(farm, user.role),
+        accessToken,
+        refreshToken,
+      },
     });
   }),
 
-  login: asyncHandler(async (req, res) => {
+  login: globalHandler(async (req, res) => {
     const { email, password } = req.validated.body;
     const { user, accessToken, refreshToken } = await authService.login({
       email,
       password,
     });
-    activityLogService.record(req, {
+    recordForUser(req, user, {
       action: "auth.login",
       entityType: "User",
       entityId: user._id,
       description: `${user.email} logged in`,
     });
     sendSuccess(res, {
-      data: { user: toUserDto(user), accessToken, refreshToken },
+      data: {
+        user: toUserDto(user),
+        farm: await farmDtoFor(user),
+        accessToken,
+        refreshToken,
+      },
     });
   }),
 
-  refresh: asyncHandler(async (req, res) => {
+  refresh: globalHandler(async (req, res) => {
     const { refreshToken } = req.validated.body;
     const { accessToken, refreshToken: newRefreshToken } =
       await authService.refreshToken(refreshToken);
     sendSuccess(res, { data: { accessToken, refreshToken: newRefreshToken } });
   }),
 
-  logout: asyncHandler(async (req, res) => {
+  logout: globalHandler(async (req, res) => {
     const result = await authService.logout(req.validated.body);
     sendSuccess(res, { data: result });
   }),
 
-  forgotPassword: asyncHandler(async (req, res) => {
+  forgotPassword: globalHandler(async (req, res) => {
     const result = await authService.forgotPassword(req.validated.body);
     sendSuccess(res, { data: result });
   }),
 
-  resetPassword: asyncHandler(async (req, res) => {
+  resetPassword: globalHandler(async (req, res) => {
     const result = await authService.resetPassword(req.validated.body);
     sendSuccess(res, { data: result });
   }),
 
-  verifyEmail: asyncHandler(async (req, res) => {
+  verifyEmail: globalHandler(async (req, res) => {
     const result = await authService.verifyEmail(req.validated.body);
     sendSuccess(res, { data: result });
   }),
 
-  resendVerification: asyncHandler(async (req, res) => {
+  resendVerification: globalHandler(async (req, res) => {
     const result = await authService.resendVerification(req.validated.body);
     sendSuccess(res, { data: result });
   }),
 
-  requestOtp: asyncHandler(async (req, res) => {
+  requestOtp: globalHandler(async (req, res) => {
     const result = await authService.requestOtp(req.validated.body);
     sendSuccess(res, { data: result });
   }),
 
-  verifyOtp: asyncHandler(async (req, res) => {
+  verifyOtp: globalHandler(async (req, res) => {
     const { user, accessToken, refreshToken } = await authService.verifyOtp(
       req.validated.body,
     );
-    activityLogService.record(req, {
+    recordForUser(req, user, {
       action: "auth.login_otp",
       entityType: "User",
       entityId: user._id,
       description: `${user.email} logged in via OTP`,
     });
     sendSuccess(res, {
-      data: { user: toUserDto(user), accessToken, refreshToken },
+      data: {
+        user: toUserDto(user),
+        farm: await farmDtoFor(user),
+        accessToken,
+        refreshToken,
+      },
     });
   }),
 };

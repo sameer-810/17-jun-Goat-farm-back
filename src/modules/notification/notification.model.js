@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 export const NOTIFICATION_TYPES = [
   "payment_reminder",
@@ -40,6 +41,9 @@ const NotificationSchema = new mongoose.Schema(
 );
 
 NotificationSchema.index({ userId: 1, isRead: 1, createdAt: -1 });
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+NotificationSchema.plugin(tenantPlugin);
 
 const NotificationModel = mongoose.model("Notification", NotificationSchema);
 

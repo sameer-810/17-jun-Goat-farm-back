@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { tenantPlugin } from "../../config/tenantPlugin.js";
 
 const BuyerSchema = new mongoose.Schema(
   {
@@ -13,7 +14,7 @@ const BuyerSchema = new mongoose.Schema(
 
 const SaleSchema = new mongoose.Schema(
   {
-    invoiceNo: { type: String, required: true, unique: true, index: true }, // SALE-0001
+    invoiceNo: { type: String, required: true, index: true }, // SALE-0001, unique per farm
     goatId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Goat",
@@ -69,6 +70,11 @@ const SaleSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+// Farm-owned: adds farmId and scopes every query to the current farm.
+BuyerSchema.plugin(tenantPlugin);
+SaleSchema.plugin(tenantPlugin);
+SaleSchema.index({ farmId: 1, invoiceNo: 1 }, { unique: true });
 
 const BuyerModel = mongoose.model("Buyer", BuyerSchema);
 const SaleModel = mongoose.model("Sale", SaleSchema);

@@ -48,6 +48,10 @@ const env = Object.freeze({
   SMTP_PASS: optional("SMTP_PASS", ""),
   EMAIL_FROM: optional("EMAIL_FROM", "noreply@goatfarm.app"),
 
+  // Name given to the first farm when an existing single-farm database is
+  // migrated to farms (see modules/farm/farm.migration.js).
+  DEFAULT_FARM_NAME: optional("DEFAULT_FARM_NAME", "Rashtrafarm"),
+
   // App
   FRONTEND_URL: optional("FRONTEND_URL", "http://localhost:8081"),
   MAX_FILE_SIZE: Number(optional("MAX_FILE_SIZE", "10485760")),

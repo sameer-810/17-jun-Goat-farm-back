@@ -13,6 +13,7 @@ export function toUserDto(user) {
     permissions: resolvePermissions(user),
     clientId: user.clientId ? String(user.clientId) : null,
     staffId: user.staffId ? String(user.staffId) : null,
+    farmId: user.farmId ? String(user.farmId) : null,
     language: user.language,
     currency: user.currency,
     emailVerified: Boolean(user.emailVerified),

@@ -6,6 +6,7 @@ import { AppError } from "../../utils/AppError.js";
 import { ROLES } from "../../config/roles.js";
 import { userRepository } from "../user/user.repository.js";
 import { userService } from "../user/user.service.js";
+import { farmService } from "../farm/farm.service.js";
 import {
   sendEmail,
   welcomeEmail,
@@ -42,10 +43,57 @@ const authService = {
     return { accessToken, refreshToken, user };
   },
 
+  /**
+   * Public sign-up. The person picks one of:
+   *  - farmName → start a new, empty farm and become its Owner;
+   *  - joinCode → join that farm as a client.
+   * Older app versions send neither; they join the original farm as a
+   * client, which is how sign-up worked before farms existed.
+   * A role sent in the body is never trusted.
+   */
   async register(data) {
-    // Public registration is always a client account, regardless of any role
-    // sent in the body.
-    const user = await userService.createUser({ ...data, role: ROLES.CLIENT });
+    const { farmName, joinCode, ...person } = data;
+    if (farmName && joinCode) {
+      throw new AppError(
+        "Choose either a new farm or a join code, not both",
+        400,
+      );
+    }
+
+    // Check the email/phone first so a failed sign-up leaves nothing behind.
+    await userService.assertEmailAndPhoneFree(
+      String(person.email).toLowerCase(),
+      person.phone,
+    );
+
+    let farm;
+    let role = ROLES.CLIENT;
+    let createdFarm = false;
+    if (farmName) {
+      farm = await farmService.create({ name: farmName });
+      role = ROLES.OWNER;
+      createdFarm = true;
+    } else if (joinCode) {
+      farm = await farmService.getByJoinCode(joinCode);
+      if (!farm) {
+        throw new AppError(
+          "No farm found with that join code. Check the code with your farm.",
+          404,
+        );
+      }
+    } else {
+      farm = await farmService.getDefault();
+      if (!farm) throw new AppError("Farm not found", 404);
+    }
+
+    let user;
+    try {
+      user = await userService.createUser({ ...person, role, farmId: farm._id });
+    } catch (err) {
+      if (createdFarm) await farmService.removeUnused(farm._id);
+      throw err;
+    }
+    if (createdFarm) farm = await farmService.setOwner(farm._id, user._id);
 
     const verificationToken = sixDigitCode();
     await userRepository.updateById(user._id, {
@@ -68,7 +116,7 @@ const authService = {
     const refreshToken = this.generateRefreshToken(user);
     await userRepository.updateById(user._id, { refreshToken });
 
-    return { accessToken, refreshToken, user };
+    return { accessToken, refreshToken, user, farm };
   },
 
   async refreshToken(token) {
@@ -92,7 +140,7 @@ const authService = {
 
   generateAccessToken(user) {
     return jwt.sign(
-      { sub: String(user._id), role: user.role },
+      { sub: String(user._id), role: user.role, farmId: String(user.farmId) },
       env.JWT_ACCESS_SECRET,
       { expiresIn: env.JWT_ACCESS_EXPIRES_IN },
     );
@@ -155,19 +203,13 @@ const authService = {
   },
 
   async verifyEmail({ token, email }) {
-    // Dev backdoor matching the doctor-both convention.
-    if (token === "123456" && email) {
-      const u = await userRepository.findByEmail(email);
-      if (u && !u.emailVerified) {
-        await userRepository.updateById(u._id, {
-          emailVerified: true,
-          emailVerificationToken: null,
-        });
-      }
-      return { message: "Email verified", emailVerified: true };
-    }
+    // Only the code we emailed works. (The old fixed "123456" shortcut is
+    // gone: with public sign-up it would let anyone verify any email.)
     const user = await userRepository.findByEmailVerificationToken(token);
     if (!user || user.emailVerificationToken !== token) {
+      throw new AppError("Invalid verification token", 400);
+    }
+    if (email && String(user.email).toLowerCase() !== email.toLowerCase()) {
       throw new AppError("Invalid verification token", 400);
     }
     await userRepository.updateById(user._id, {
