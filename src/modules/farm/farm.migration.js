@@ -123,7 +123,9 @@ async function migrateCounters(farmId) {
     } else if (existing.seq < legacy.seq) {
       await CounterModel.updateOne({ _id: key }, { seq: legacy.seq });
     }
-    await CounterModel.deleteOne({ _id: name });
+    // The old counter is kept on purpose: if the server ever had to go back
+    // to the code from before farms, its numbering carries on instead of
+    // restarting at 1 and clashing with existing goat and bill numbers.
   }
 }
 
@@ -134,7 +136,8 @@ async function migrateCounters(farmId) {
  * 1. If any farm-owned record has no farmId: back up those collections,
  *    create the first farm (named DEFAULT_FARM_NAME, "Rashtrafarm"), owned by
  *    the earliest owner account, and put every such record in it.
- * 2. Move the old global goat/sale/invoice counters to that farm.
+ * 2. Copy the old global goat/sale/invoice counters to that farm (the old
+ *    ones stay, so a rollback to the pre-farm code keeps its numbering).
  * 3. Replace the old global unique indexes with per-farm ones.
  */
 export async function ensureFarms() {

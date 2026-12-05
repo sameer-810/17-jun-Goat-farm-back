@@ -172,8 +172,10 @@ test("migration keeps a backup copy of the old data", async () => {
   assert.equal(await db.collection("premultifarm_backup_users").countDocuments(), 2);
 });
 
-test("migration moves the goat counter and replaces the global unique index", async () => {
-  assert.equal(await CounterModel.findById("goat"), null);
+test("migration copies the goat counter and replaces the global unique index", async () => {
+  // The old counter stays, so going back to the old code keeps numbering.
+  const legacy = await CounterModel.findById("goat").lean();
+  assert.equal(legacy.seq, 2);
   const counter = await CounterModel.findById(`${farmA._id}:goat`).lean();
   assert.equal(counter.seq, 2);
 
